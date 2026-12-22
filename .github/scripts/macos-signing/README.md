@@ -1,40 +1,21 @@
-# Provisioned CLI signing identity
+# 预配的 CLI 签名身份
 
-The provisioned CLI has two deliberately separate identifiers:
+预配的 CLI 有两个刻意分开的标识符：
 
-| Purpose                               | Identifier                      |
-| ------------------------------------- | ------------------------------- |
-| Code-signing identifier               | `codex`                         |
-| Bundle identifier                     | `com.openai.codex.cli`          |
-| Provisioned App ID and keychain group | `<TeamID>.com.openai.codex.cli` |
+| 用途                         | 标识符                          |
+| ---------------------------- | ------------------------------- |
+| 代码签名标识符               | `codex`                         |
+| Bundle 标识符                | `com.openai.codex.cli`          |
+| 预配的 App ID 与 keychain 组 | `<TeamID>.com.openai.codex.cli` |
 
-The code-signing identifier preserves access to existing login-keychain items
-whose access rules require the original CLI identity. Giving the CLI an app
-bundle must not change that identifier. The bundle identifier, App ID,
-entitlements, profile, and approved certificate remain independently validated.
-The native-verification keys use the provisioned keychain group; they do not
-replace existing login-keychain credential access rules.
+代码签名标识符用于保留对现有 login keychain 条目的访问，这些条目的访问规则要求使用原始 CLI 身份。为 CLI 加上 app bundle 时，不得改变该标识符。Bundle 标识符、App ID、entitlements、profile 和获批证书仍各自独立校验。原生验证密钥使用预配的 keychain 组；它们不会取代现有 login keychain 的凭据访问规则。
 
-Changing the new binary's designated requirement to accept both identifiers
-would not make it satisfy an existing item's requirement for `codex`. Items
-created by a binary signed as `com.openai.codex.cli` are a separate compatibility
-case: restoring `codex` does not silently authorize access to those items.
+即使修改新二进制文件的 designated requirement，让它同时接受两个标识符，也无法使其满足现有条目对 `codex` 的要求。由签名为 `com.openai.codex.cli` 的二进制文件创建的条目属于另一种兼容性情形：恢复 `codex` 并不会静默授权访问这些条目。
 
-The signing backend must honor an explicit `--binary-identifier` when signing
-an app bundle. The wrapper signs the bundle once; rcodesign seals its metadata
-and resources while retaining `codex` as the main executable's identity.
-Release tool artifact URIs and SHA-256 digests are pinned in the signing
-environment configuration.
+为 app bundle 签名时，签名后端必须遵从显式指定的 `--binary-identifier`。包装脚本只对 bundle 签名一次；rcodesign 会封存其元数据和资源，同时保留 `codex` 作为主可执行文件的身份。发布工具的制品 URI 和 SHA-256 摘要固定在签名环境配置中。
 
-## Release verification
+## 发布验证
 
-When `CODEX_PROVISIONED_MACOS_CANDIDATE` is enabled, tag releases automatically
-publish the provisioned archives and versioned `codex-provisioned` manifest after
-both architecture packages pass the existing signature, entitlement, profile,
-architecture, stapling, Gatekeeper, and package-smoke checks. An enabled
-provisioned build that fails verification blocks release publication.
+启用 `CODEX_PROVISIONED_MACOS_CANDIDATE` 后，在两种架构的软件包都通过现有的签名、entitlement、profile、架构、stapling、Gatekeeper 和软件包冒烟检查之后，标签发布会自动发布预配归档和带版本的 `codex-provisioned` 清单。启用的预配构建若未通过验证，会阻止发布。
 
-The signing-driver tests use generated credentials and stubbed native tools.
-They cover the signing command contract and failure handling. Actual keychain
-access and credential recovery across identity changes require runtime testing;
-these unit tests do not establish that behavior.
+签名驱动的测试使用生成的凭据和打桩的原生工具，覆盖签名命令契约和失败处理。实际的 keychain 访问以及身份变更后的凭据恢复需要运行时测试；这些单元测试不能证明相关行为。

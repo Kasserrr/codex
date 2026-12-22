@@ -69,8 +69,6 @@ jobs:
           UI_EXTENSIONS_BASE: HEAD^1
         run: npm exec --yes --ignore-scripts --package=typescript@5.9.2 -- node --test codex-rs/tui/tests/fixtures/ui_tree/support.test.cjs
 
-      - name: Ensure root README.md contains only ASCII and certain Unicode code points
-        run: ./scripts/asciicheck.py README.md
       - name: Check root README ToC
         run: python3 scripts/readme_toc.py README.md
 

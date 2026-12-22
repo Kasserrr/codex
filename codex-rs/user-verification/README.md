@@ -1,20 +1,10 @@
-# Native hardware test
+# 原生硬件测试
 
-`tests/hardware.rs` exercises the macOS provider with a real persisted Secure
-Enclave key: create and reload it, verify a signature, cancel an authentication
-request, and sign a new challenge with the same key. It is ignored by default.
+`tests/hardware.rs` 使用真实持久化的 Secure Enclave 密钥来测试 macOS 提供方：创建并重新加载密钥、验证签名、取消一次身份验证请求，并用同一密钥对新的挑战进行签名。该测试默认被忽略。
 
-Run on a physical Touch ID Mac with fingerprints enrolled and the lid open. Use
-an existing **isolated development app** with a valid provisioning profile and
-Keychain Sharing entitlements, plus its Apple Development signing identity.
-The test does not use a Wallet account or submit a purchase. Run only one copy at
-a time; it reserves the `codex-user-verification-hardware-test` key namespace and
-removes that namespace's key before and after the test.
+请在已录入指纹且屏幕盖打开的、带 Touch ID 的实体 Mac 上运行。使用一个现有的**隔离开发应用**，它需具备有效的 provisioning profile 和 Keychain Sharing 权限（entitlements），并使用其 Apple Development 签名身份。该测试不使用 Wallet 账户，也不会提交购买。同一时间只能运行一个副本；测试会保留 `codex-user-verification-hardware-test` 密钥命名空间供自己使用，并在测试前后删除该命名空间中的密钥。
 
-From the repository root, set `TEMPLATE_APP` to that signed development `.app`
-and `SIGNING_IDENTITY` to its signing identity, then run in Bash. Signing the
-runner is insufficient: the test executable itself needs the profile and
-entitlements.
+在仓库根目录下，将 `TEMPLATE_APP` 设置为该已签名的开发 `.app`，将 `SIGNING_IDENTITY` 设置为其签名身份，然后在 Bash 中运行。仅对运行器签名是不够的：测试可执行文件本身也需要该 profile 和 entitlements。
 
 ```bash
 set -euo pipefail
@@ -39,21 +29,13 @@ echo "Test bundle: $app"
   persisted_key_signing_cancellation_and_retry --nocapture --test-threads=1
 ```
 
-Use Touch ID for the first prompt, then remove your finger. Leave the
-**cancellation** prompt untouched and observe that it appears and closes on its
-own. Authenticate the **retry signing** prompt once. Passing assertions verify
-both signatures, the cancellation result, and key removal; confirming visible
-prompt dismissal is the operator's part of the test. An early interruption fails
-the test rather than counting as cancellation.
+第一次提示时使用 Touch ID，然后移开手指。不要触碰**取消**提示，观察它出现并自行关闭。对**重试签名**提示进行一次身份验证。断言通过即验证了两个签名、取消结果以及密钥删除；确认可见的提示已消失则是测试中由操作者负责的部分。过早中断会使测试失败，而不会被计为取消。
 
-If cancellation has not returned ten seconds after it is issued, the watchdog
-exits with a failure instead of hanging. After a forced exit, stop any remaining
-test process and remove the reserved key with the same signed bundle:
+如果取消发出十秒后仍未返回，看门狗会以失败状态退出，而不是一直挂起。强制退出后，请停止任何残留的测试进程，并使用同一个已签名的 bundle 删除该保留密钥：
 
 ```bash
 CODEX_HARDWARE_TEST_CLEANUP=1 "$app/Contents/MacOS/hardware" --ignored --exact \
   persisted_key_signing_cancellation_and_retry --nocapture --test-threads=1
 ```
 
-This test covers the native provider. It does not exercise app-server routing,
-UI state, closed-lid recovery, or hosted Wallet completion.
+该测试覆盖原生提供方，不涉及 app-server 路由、UI 状态、合盖恢复或托管 Wallet 的完成流程。

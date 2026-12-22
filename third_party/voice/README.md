@@ -1,277 +1,97 @@
-# Native voice source inputs
+# 原生语音源码输入
 
-This stage pins and prepares sources for a privately bundled, GStreamer-based
-audio runtime, including its native dependencies and build tools. It does not
-compile native libraries, link them into Codex or enable voice.
+此阶段为私有捆绑的、基于 GStreamer 的音频运行时固定并准备源码，包括其原生依赖和构建工具。它不会编译原生库、将其链接到 Codex 中，也不会启用语音。
 
-`sources.json` records the versions, URLs and SHA-256 digests of 11 archives:
+`sources.json` 记录了 11 个归档的版本、URL 和 SHA-256 摘要：
 
-| Purpose | Sources |
+| 用途 | 源码 |
 | --- | --- |
-| GStreamer framework and plugin sources | `gstreamer`, `gst-plugins-base`, `gst-plugins-good` |
-| Supporting native libraries | `glib`, `libffi`, `pcre2`, `zlib`, `proxy-libintl` |
-| Audio codec | `opus` |
-| Build tools, not runtime libraries | `meson`, `ninja` |
+| GStreamer 框架和插件源码 | `gstreamer`、`gst-plugins-base`、`gst-plugins-good` |
+| 支持性原生库 | `glib`、`libffi`、`pcre2`、`zlib`、`proxy-libintl` |
+| 音频编解码器 | `opus` |
+| 构建工具，而非运行时库 | `meson`、`ninja` |
 
-GLib also includes `gvdb` in its archive; it is recorded without a separate fetch.
-These inputs do not include the complete platform toolchain for native builds.
+GLib 的归档中还包含 `gvdb`；它会被记录，但不会单独获取。这些输入不包括原生构建所需的完整平台工具链。
 
-Bazel uses standard `http_archive` rules to fetch, verify, unpack and cache the
-archives from that manifest. Run from the repository root:
+Bazel 使用标准的 `http_archive` 规则，根据该清单获取、验证、解包并缓存归档。请从仓库根目录运行：
 
 ```sh
 bazel build //third_party/voice:sources
 ```
 
-For offline preparation without Bazel, use Python 3.12 or newer and an existing
-archive directory whose filenames match the manifest:
+如果要在没有 Bazel 的情况下离线准备，请使用 Python 3.12 或更高版本，以及一个文件名与清单匹配的现有归档目录：
 
 ```sh
 python3 third_party/voice/prepare_sources.py --archives /path/to/archives --output /path/to/new-sources
 python3 -m unittest discover -s third_party/voice -p 'test_*.py'
 ```
 
-The adapter verifies archive digests and bounds, then extracts with Python's
-`tarfile` data filter. It preserves links where supported and copies their archive
-targets when link creation is unavailable, including on Windows. It refuses an
-existing output directory and cleans up incomplete output. `prepared.json` records
-successful preparation, not the integrity of later edits to the extracted tree.
+适配器会验证归档的摘要和边界，然后使用 Python 的 `tarfile` 数据过滤器解压。在支持链接的情况下，它会保留链接；在无法创建链接时（包括在 Windows 上），则复制链接在归档中的目标。它拒绝使用已存在的输出目录，并会清理不完整的输出。`prepared.json` 记录的是准备成功，而不是解压后的目录树在后续编辑后的完整性。
 
-Ordinary CLI builds do not run either path. The Bazel `:sources` target is
-`manual`, so wildcard builds do not fetch these archives. `:source_inputs`
-exports the manifest and adapter for standalone consumers; `:sources` exposes
-extracted archives with Bazel build metadata. Neither target compiles libraries.
+普通 CLI 构建不会运行这两条路径。Bazel 的 `:sources` 目标为 `manual`，因此通配符构建不会获取这些归档。`:source_inputs` 为独立使用者导出清单和适配器；`:sources` 公开带有 Bazel 构建元数据的已解压归档。这两个目标都不会编译库。
 
-Checksums establish input identity, not security or license approval. Native
-compilation, final Cargo/Bazel linking, installed packages, minimum OS support
-and duplex audio validation remain separate stages. These inputs do not establish
-a shared Opus build with Rust consumers or a reduced dependency count.
+校验和确立的是输入的身份，而不是安全性或许可证批准。原生编译、最终的 Cargo/Bazel 链接、已安装的包、最低操作系统支持以及双工音频验证仍是独立的阶段。这些输入并不意味着已与 Rust 使用者共享 Opus 构建，也不意味着依赖数量已减少。
 
-Rust `opus` 0.4.0 is available through Socket. Adding Rust transport dependencies
-and establishing a shared Opus build remain separate integration work.
+Rust `opus` 0.4.0 可通过 Socket 获取。添加 Rust 传输依赖以及建立共享的 Opus 构建，仍是单独的集成工作。
 
-## Native development inputs
+## 原生开发输入
 
-The private native CI job also emits `sdk.tar.gz` from the same inspected prefix.
-It contains headers (including the target's GLib configuration), development
-library names, import/static libraries and pkg-config metadata. `sdk.json`
-records the target, source commit, pinned manifest and every exported file hash.
-Shared-library bytes must match the native inspection receipt; other development
-files are hashed during export. This is provenance, not an authenticity check.
+私有原生 CI 作业还会从同一个经过检查的 prefix 产出 `sdk.tar.gz`。它包含头文件（包括目标的 GLib 配置）、开发库名称、导入库/静态库以及 pkg-config 元数据。`sdk.json` 记录目标、源码提交、固定的清单以及每个导出文件的哈希。共享库的字节必须与原生检查回执一致；其他开发文件在导出时计算哈希。这是来源证明，而不是真实性检查。
 
-Meson generates relocatable pkg-config metadata using its standard option.
-Consumers must restrict `PKG_CONFIG_LIBDIR` to the SDK, clear `PKG_CONFIG_PATH`,
-and use `pkg-config --define-prefix` for libffi/PCRE2/zlib metadata too. Only the
-required native metadata is exported; capture Opus uses `opusic-sys`. Native
-library loader paths are not changed by SDK export. These build inputs do not replace the
-separate runtime projection and are never copied into users' Codex packages.
-Final helper linkage and moved-package execution remain separate integration
-work; exporting an SDK does not enable voice.
+Meson 使用其标准选项生成可重定位的 pkg-config 元数据。使用者必须将 `PKG_CONFIG_LIBDIR` 限制为该 SDK，清除 `PKG_CONFIG_PATH`，并且对 libffi/PCRE2/zlib 的元数据也使用 `pkg-config --define-prefix`。只导出所需的原生元数据；采集端的 Opus 使用 `opusic-sys`。SDK 导出不会更改原生库的加载器路径。这些构建输入不能取代单独的运行时投影，也绝不会被复制到用户的 Codex 包中。最终的辅助程序链接以及移动后包的执行仍是单独的集成工作；导出 SDK 并不会启用语音。
 
-The Rust GStreamer bindings also link GLib's GIO library. Its pkg-config metadata
-is included in the SDK, and runtime preparation treats its loader identity as an
-explicit dependency root alongside the seven plugins. GIO comes from the same
-pinned GLib build; it is not another source package or a GStreamer plugin. Its
-transitive imports must satisfy the same private-library and system-import checks.
+Rust GStreamer 绑定还会链接 GLib 的 GIO 库。其 pkg-config 元数据包含在 SDK 中，运行时准备过程会将其加载器标识与七个插件一并视为显式的依赖根。GIO 来自同一个固定的 GLib 构建；它不是另一个源码包，也不是 GStreamer 插件。它的传递导入必须通过相同的私有库和系统导入检查。
 
-## Native build recipe
+## 原生构建配方
 
-`bazel build //third_party/voice:native_prefix` runs this same recipe with
-Bazel-declared source archives, C/C++ compiler and SDK flags, LLVM ranlib,
-CMake, Make, pkg-config and Python. It supports matching native macOS and Linux
-GNU 2.28 toolchain targets on x64/ARM64; Windows continues to use the standalone
-recipe below. The macOS minimum comes from the selected CcToolchain. This manual
-target is not part of ordinary wildcard CLI builds.
-Mac libffi partial links require Apple's `/usr/bin/ld` from Command Line Tools;
-the LLVM compiler and normal final-link flags remain in use.
+`bazel build //third_party/voice:native_prefix` 使用 Bazel 声明的源码归档、C/C++ 编译器和 SDK 标志、LLVM ranlib、CMake、Make、pkg-config 和 Python 运行同一个配方。它支持 x64/ARM64 上相匹配的原生 macOS 和 Linux GNU 2.28 工具链目标；Windows 继续使用下文的独立配方。macOS 最低版本来自所选的 CcToolchain。这个手动目标不属于普通的通配符 CLI 构建。Mac 上的 libffi 部分链接需要来自 Command Line Tools 的 Apple `/usr/bin/ld`；LLVM 编译器和常规的最终链接标志仍继续使用。
 
-The root registers the existing pinned built-Make toolchain for all foreign_cc
-Make consumers, including pkg-config's bootstrap, instead of selecting host Make.
-The recipe still needs the host's standard Unix utilities and `/bin/bash`;
-it is not a fully hermetic build.
+根模块为所有 foreign_cc 的 Make 使用者（包括 pkg-config 的引导过程）注册了现有的固定版本 built-Make 工具链，而不是选用宿主的 Make。该配方仍需要宿主的标准 Unix 实用工具和 `/bin/bash`；它不是完全封闭（hermetic）的构建。
 
-The target exports raw `prefix.tar` and a `built.json` receipt (the `receipt`
-output group). These are build inputs, not a relocatable SDK or runtime package.
-No Rust GStreamer build-script annotations or helper loader-path changes are
-provided by this target. Upstream build failure logs appear in the action output.
+该目标导出原始的 `prefix.tar` 和 `built.json` 回执（即 `receipt` 输出组）。它们是构建输入，而不是可重定位的 SDK 或运行时包。该目标不提供 Rust GStreamer 构建脚本注解，也不更改辅助程序的加载器路径。上游构建失败的日志会出现在操作输出中。
 
-`build_native.py` runs the unmodified upstream build systems in a new output
-directory, using the same archives. Unix builds accept repeated `--c-flag=...`,
-`--cxx-flag=...`, `--link-flag=...` and optional `--ar`/`--ranlib` inputs.
-These overrides are rejected on Windows; ambient flags remain ignored.
-Libffi uses compiler response files to preserve literal definitions through
-configure, recursive Make and libtool. Response-file paths must not require shell
-quoting. Its
-Autoconf recipe cannot preserve flags containing whitespace; those are rejected.
-Declared archiver and ranlib paths must not require shell quoting for libffi.
-Specify the target and existing compiler,
-CMake, make, pkg-config and shell paths explicitly. It requires a matching
-native host: GNU Linux, macOS, or Windows MSVC, on x64 or ARM64.
+`build_native.py` 使用相同的归档，在新的输出目录中运行未经修改的上游构建系统。Unix 构建接受可重复的 `--c-flag=...`、`--cxx-flag=...`、`--link-flag=...` 以及可选的 `--ar`/`--ranlib` 输入。这些覆盖项在 Windows 上会被拒绝；环境中的标志仍会被忽略。Libffi 使用编译器响应文件，使字面定义能够在 configure、递归 Make 和 libtool 过程中得以保留。响应文件路径不得需要 shell 引号。其 Autoconf 配方无法保留包含空白字符的标志；这类标志会被拒绝。对于 libffi，声明的归档器和 ranlib 路径不得需要 shell 引号。请显式指定目标以及现有的编译器、CMake、make、pkg-config 和 shell 路径。它需要匹配的原生宿主：x64 或 ARM64 上的 GNU Linux、macOS 或 Windows MSVC。
 
-On macOS, specify the existing release deployment target with
-`--deployment-target`; the host OS version is not an acceptable default.
-Windows requires the normal Visual Studio SDK environment, Cygwin GNU make,
-bash/cygpath and Automake 1.18's standard `ar-lib` for upstream libffi,
-native Windows pkgconf, and `--bootstrap-make` pointing to NMake.
-The recipe does not install these build prerequisites or patch upstream sources.
-The optional `--windows-build-inputs <json>` argument records an explicit selection
-of these tools, the target-specific MSVC assembler, linker, library manager,
-inspector, Windows SDK resource/manifest tools, Python, and include/library roots.
-The existing private CI driver supplies this input from its provisioned VS/Cygwin
-setup. In this mode the recipe checks that named tools resolve to the selected
-files, puts MSVC ahead of Cygwin's different `link.exe`, and excludes unrelated
-inherited PATH and SDK entries. The exact selection is retained in build receipts.
-The JSON uses `schemaVersion: 1`, `target`, `tools` (role to absolute file path),
-`systemRoot`, and `INCLUDE`/`LIB` arrays of absolute directories. The CLI tool
-arguments must agree with the recorded selection. Without this argument, the
-standalone recipe keeps using the normal Visual Studio environment.
+在 macOS 上，请使用 `--deployment-target` 指定现有的发布部署目标；不能以宿主操作系统版本作为默认值。Windows 需要常规的 Visual Studio SDK 环境、Cygwin GNU make、上游 libffi 所需的 bash/cygpath 和 Automake 1.18 标准 `ar-lib`、原生 Windows pkgconf，以及指向 NMake 的 `--bootstrap-make`。该配方不会安装这些构建前置条件，也不会给上游源码打补丁。可选的 `--windows-build-inputs <json>` 参数记录对以下各项的显式选择：上述工具、特定目标的 MSVC 汇编器、链接器、库管理器、检查器、Windows SDK 资源/清单工具、Python，以及 include/library 根目录。现有的私有 CI 驱动程序会根据其预置的 VS/Cygwin 环境提供此输入。在此模式下，配方会检查各具名工具是否解析到所选文件，将 MSVC 置于 Cygwin 的另一个 `link.exe` 之前，并排除无关的继承 PATH 和 SDK 条目。确切的选择会保留在构建回执中。该 JSON 使用 `schemaVersion: 1`、`target`、`tools`（角色到绝对文件路径的映射）、`systemRoot`，以及由绝对目录组成的 `INCLUDE`/`LIB` 数组。CLI 工具参数必须与记录的选择一致。如果没有此参数，独立配方会继续使用常规的 Visual Studio 环境。
 
-This selects already installed inputs; it does not hash their support files,
-sandbox the build, supply a Bazel Windows provider, or publish build tools.
-Those still require a complete declared compiler/bootstrap closure and approved
-public-readable inputs. Existing private Cygwin release assets do not satisfy
-public self-build access. No Windows support is disabled to hide that gap.
-The private CI bootstrap verifies the official Cygwin installer and native pkgconf
-MSI hashes before use. It also verifies a retained Cygwin package snapshot against
-pinned archive and member hashes before installing it offline using signed
-metadata. The installed package/version set must exactly match the snapshot
-manifest.
-The MSI is administratively extracted into job storage without a system install.
-Cygwin runs under x64 emulation on ARM64; the compiler probes and emitted DLLs
-must still match the real native target. Native pkgconf relocates libffi's POSIX
-prefix metadata; CI rejects residual Cygwin paths. These are build prerequisites,
-not shipped runtime components or evidence of working voice.
+这会选择已安装的输入；它不会对这些输入的支持文件计算哈希、对构建进行沙箱隔离、提供 Bazel Windows provider，也不会发布构建工具。这些仍需要完整声明的编译器/引导闭包，以及经批准的、可公开读取的输入。现有的私有 Cygwin 发布资源不能满足公开自行构建的访问需求。没有通过禁用任何 Windows 支持来掩盖这一缺口。私有 CI 引导过程会在使用前验证官方 Cygwin 安装程序和原生 pkgconf MSI 的哈希。它还会根据固定的归档哈希和成员哈希验证留存的 Cygwin 包快照，然后使用已签名的元数据离线安装。已安装的包/版本集合必须与快照清单完全一致。MSI 以管理方式解压到作业存储中，不进行系统安装。在 ARM64 上，Cygwin 在 x64 模拟下运行；编译器探测和产出的 DLL 仍必须匹配真实的原生目标。原生 pkgconf 会重定位 libffi 的 POSIX prefix 元数据；CI 会拒绝残留的 Cygwin 路径。这些是构建前置条件，不是随产品交付的运行时组件，也不能证明语音可用。
 
-CMake libraries use relative install runpaths (`$ORIGIN` on Linux and
-`@loader_path` on Mac), with `@rpath` install names on Mac. Linux Meson links
-use `$ORIGIN:$ORIGIN/..`, matching libraries in `lib/` and plugins in
-`lib/gstreamer-1.0/`. Mac Meson and libffi still need packaging-time fixups;
-these options do not make every Mac library relocatable at installation.
+CMake 库使用相对的安装 runpath（Linux 上为 `$ORIGIN`，Mac 上为 `@loader_path`），在 Mac 上使用 `@rpath` 安装名称。Linux 的 Meson 链接使用 `$ORIGIN:$ORIGIN/..`，与 `lib/` 中的库和 `lib/gstreamer-1.0/` 中的插件相匹配。Mac 的 Meson 和 libffi 仍需要在打包时进行修正；这些选项并不会使每个 Mac 库在安装时都可重定位。
 
-Outputs are under `prefix/`, build tools under `tools/`, and logs beside them.
-`build-state.json` records completed commands and failures; `built.json` exists
-only when every build/install command succeeds. Failed builds retain their logs
-and must use a new output directory on retry. CMake compiler-identification logs
-and the recorded tool/configuration inputs remain part of the build provenance.
+输出位于 `prefix/` 下，构建工具位于 `tools/` 下，日志位于它们旁边。`build-state.json` 记录已完成的命令和失败；只有当每个构建/安装命令都成功时，`built.json` 才会存在。失败的构建会保留其日志，重试时必须使用新的输出目录。CMake 编译器识别日志以及记录的工具/配置输入仍属于构建来源证明的一部分。
 
-The recipe disables optional plugins and Meson fallback dependency resolution,
-with pkg-config restricted to this prefix. Only system ABI libraries/frameworks
-may remain external; runtime closure inspection must verify that independently.
-`//third_party/voice:build_inputs` exposes the recipe and source inputs to Bazel.
-Neither this filegroup nor a successful prefix build proves final Cargo/Bazel
-linkage, safe private runtime loading, or an installed voice-capable Codex package.
+该配方禁用可选插件和 Meson 的回退依赖解析，并将 pkg-config 限制在此 prefix 内。只有系统 ABI 库/框架可以保持为外部依赖；运行时闭包检查必须对此进行独立验证。`//third_party/voice:build_inputs` 向 Bazel 公开该配方和源码输入。无论是此 filegroup，还是成功的 prefix 构建，都不能证明最终的 Cargo/Bazel 链接、安全的私有运行时加载，或已安装的、具备语音能力的 Codex 包。
 
-## Private macOS runtime projection
+## 私有 macOS 运行时投影
 
-`macos_runtime.py --prefix <extracted-prefix> --receipts <native-ci-receipts>
---target <macOS-triple> --output <fresh-directory>` verifies the native receipt,
-source manifest, per-file digests and Mach-O architecture before projecting the
-seven explicit plugins and their declared library dependencies. It removes SDK
-aliases and build-machine runpaths, rewrites private imports relative to each
-loader, and regenerates only development ad-hoc signatures. Inputs are untouched.
-The output must be new and outside the input directories; failures remove only
-that new output. `runtime.json` records source and transformed file identities.
-Xcode's `xcrun llvm-objdump` inspects Mach-O headers and load commands; the
-preparer reads its output and enforces the package dependency policy rather than
-decoding binary structures itself. `install_name_tool` still rewrites paths.
-`runtime.py` owns shared receipt checks, dependency selection, verified copying,
-and cleanup; each platform owns its binary format and loader changes. Output
-containment uses filesystem identity, and copied bytes are checked again before
-transformation so input changes cannot silently invalidate the source receipt.
+`macos_runtime.py --prefix <extracted-prefix> --receipts <native-ci-receipts> --target <macOS-triple> --output <fresh-directory>` 会先验证原生回执、源码清单、每个文件的摘要以及 Mach-O 架构，然后再投影七个显式插件及其声明的库依赖。它会移除 SDK 别名和构建机器的 runpath，将私有导入改写为相对于各自加载器的路径，并且只重新生成开发用的 ad-hoc 签名。输入不会被改动。输出必须是新的，且位于输入目录之外；失败时只会移除该新输出。`runtime.json` 记录源文件和转换后文件的标识。Xcode 的 `xcrun llvm-objdump` 检查 Mach-O 头和加载命令；准备程序读取其输出并强制执行包依赖策略，而不是自行解码二进制结构。`install_name_tool` 仍负责改写路径。`runtime.py` 负责共享的回执检查、依赖选择、经过验证的复制和清理；各平台负责自己的二进制格式和加载器更改。输出包含关系的判断使用文件系统标识，并且在转换前会再次检查所复制的字节，因此输入变化不会在无提示的情况下使源回执失效。
 
-This is a development-only payload, not a signed distribution package or proof of
-audio behavior. Dynamic-only dependencies, native helper linkage, LGPL notices,
-production signing/notarization, Windows/Linux loading and security approval remain
-separate requirements. No microphone, device, plugin scanner or backend is started
-by projection. Run its native relocation tests on macOS with Python 3.12 or newer.
+这是仅供开发使用的载荷，不是已签名的分发包，也不能证明音频行为。仅动态加载的依赖、原生辅助程序链接、LGPL 声明、生产签名/公证、Windows/Linux 加载以及安全批准，仍是单独的要求。投影过程不会启动任何麦克风、设备、插件扫描器或后端。请在 macOS 上使用 Python 3.12 或更高版本运行其原生重定位测试。
 
-## Private GNU Linux runtime preparation
+## 私有 GNU Linux 运行时准备
 
-`linux_runtime.py` takes the same prefix, receipts, target and output arguments.
-It reads bounded ELF64 headers, segments and dynamic tables directly and accepts
-x64/ARM64 GNU Linux libraries. The shared Python coordinator selects the seven
-plugins and their declared dependencies without changing their bytes. The native
-build must have emitted package-relative runpaths; older absolute paths are
-rejected with a rebuild instruction. Output preserves `lib/gstreamer-1.0/` so
-those relative paths remain valid. Loader audit/filter dependencies and
-path-bearing imports are rejected. Native tests require Python 3.12, a C compiler
-and `patchelf`; the latter constructs malformed inputs and is not needed during
-preparation or shipped in the runtime. The output is development-only, uses the
-host glibc, and does not establish musl or minimum-glibc support, dynamic-only
-dependency closure, helper loading policy or working voice.
+`linux_runtime.py` 接受相同的 prefix、receipts、target 和 output 参数。它直接读取有边界限制的 ELF64 头、段和动态表，并接受 x64/ARM64 GNU Linux 库。共享的 Python 协调器会选择七个插件及其声明的依赖，而不更改其字节。原生构建必须已产出相对于包的 runpath；较旧的绝对路径会被拒绝，并给出重新构建的指示。输出保留 `lib/gstreamer-1.0/`，使这些相对路径仍然有效。加载器 audit/filter 依赖和带路径的导入会被拒绝。原生测试需要 Python 3.12、C 编译器和 `patchelf`；后者用于构造格式错误的输入，准备过程中并不需要，也不会随运行时交付。输出仅供开发使用，使用宿主的 glibc，并不表明支持 musl 或最低 glibc 版本，也不表明具备仅动态加载依赖的闭包、辅助程序加载策略或可用的语音。
 
-## Prepare Bazel's native build output
+## 准备 Bazel 的原生构建输出
 
-`bazel build //third_party/voice:native_runtime` prepares the selected Mac or GNU
-Linux prefix archive using the existing platform inspection and preparation code.
-It checks the completed build receipt, records the current workspace build commit,
-inspects physical libraries, and prepares verified copies. These receipts describe
-build inputs and inspection; they are not signatures or release approval.
+`bazel build //third_party/voice:native_runtime` 使用现有的平台检查和准备代码，准备所选的 Mac 或 GNU Linux prefix 归档。它会检查已完成的构建回执，记录当前工作区的构建提交，检查物理库，并准备经过验证的副本。这些回执描述构建输入和检查；它们不是签名，也不是发布批准。
 
-This manual target requires the same host inspection/signing tools as the standalone
-platform preparer. It does not link Rust, change Windows builds, assemble a CLI
-package, or enable voice. The prepared runtime is the input to those later steps.
+这个手动目标需要与独立平台准备程序相同的宿主检查/签名工具。它不会链接 Rust、更改 Windows 构建、组装 CLI 包或启用语音。准备好的运行时是后续这些步骤的输入。
 
-The `native_sdk` output exports the existing development SDK from that same
-inspected build. Unix Bazel Rust bindings keep their upstream pkg-config version
-checks, restricted to this SDK and the declared pkg-config executable. The
-supported `system-deps` search-path override directs linking to `native_link`'s
-prepared libraries; its GStreamer linker-flag override removes the SDK's absolute
-rpath. Standard CcInfo supplies relative Bazel runpaths and explicit runfiles.
-Canonical ABI names and development aliases stay together, including transitive
-native dependencies. No host library fallback or version-probe bypass is used.
-Plugins and their manifest are exported beside those same canonical libraries;
-bindings and plugin imports must resolve to one physical copy of each library.
-Cargo still consumes an explicitly supplied SDK; Windows MSVC and final installed
-helper loader paths remain separate packaging steps. This does not enable voice.
+`native_sdk` 输出从同一个经过检查的构建中导出现有的开发 SDK。Unix Bazel Rust 绑定保留其上游 pkg-config 版本检查，并限制为此 SDK 和声明的 pkg-config 可执行文件。受支持的 `system-deps` 搜索路径覆盖会将链接指向 `native_link` 准备好的库；其 GStreamer 链接器标志覆盖会移除 SDK 的绝对 rpath。标准的 CcInfo 提供相对的 Bazel runpath 和显式的 runfiles。规范的 ABI 名称与开发别名保持在一起，包括传递的原生依赖。不使用宿主库回退，也不绕过版本探测。插件及其清单与这些相同的规范库一起导出；绑定和插件导入必须解析到每个库的同一个物理副本。Cargo 仍使用显式提供的 SDK；Windows MSVC 和最终安装的辅助程序加载器路径仍是单独的打包步骤。这不会启用语音。
 
-## Private Windows runtime preparation
+## 私有 Windows 运行时准备
 
-`windows_runtime.py` takes the same arguments for x64/ARM64 MSVC build prefixes.
-MSVC's existing `dumpbin` reads PE headers, dependencies and exports; the Python
-adapter applies package policy without walking binary structures.
-It checks bounded PE32+ import tables, uses case-insensitive DLL identities, and
-copies the seven plugins and their declared dependencies into one private `bin/`
-directory without changing DLL bytes. Delayed imports, managed DLLs and forwarded
-exports are unsupported and rejected. Native tests require MSVC and Python 3.12;
-they load the moved DLLs using only the DLL directory and System32 search flags.
-This development payload expects the Windows Universal CRT and the matching
-Microsoft Visual C++ runtime (`VCRUNTIME140.dll`) already installed. The latter
-is not a guaranteed OS component. Release redistribution/licensing, Authenticode
-policy and actual helper loading remain separate requirements; this script does
-not install or redistribute Microsoft runtime files or enable voice.
-# Windows Bazel inputs and actions
+`windows_runtime.py` 对 x64/ARM64 MSVC 构建 prefix 接受相同的参数。MSVC 现有的 `dumpbin` 读取 PE 头、依赖和导出；Python 适配器应用包策略，而不遍历二进制结构。它检查有边界限制的 PE32+ 导入表，使用不区分大小写的 DLL 标识，并将七个插件及其声明的依赖复制到一个私有的 `bin/` 目录中，而不更改 DLL 字节。延迟导入、托管 DLL 和转发导出不受支持，会被拒绝。原生测试需要 MSVC 和 Python 3.12；它们仅使用 DLL 目录和 System32 搜索标志加载移动后的 DLL。此开发载荷要求已安装 Windows Universal CRT 和匹配的 Microsoft Visual C++ 运行时（`VCRUNTIME140.dll`）。后者并不是保证存在的操作系统组件。发布时的再分发/许可、Authenticode 策略和实际的辅助程序加载仍是单独的要求；此脚本不会安装或再分发 Microsoft 运行时文件，也不会启用语音。
+# Windows Bazel 输入和操作
 
-The named `native_prefix_windows_{x86_64,aarch64}`,
-`native_runtime_windows_{x86_64,aarch64}` and
-`native_link_windows_{x86_64,aarch64}` targets use the existing native recipe,
-runtime inspection and SDK export. These targets are MSVC-only. They require
-native Windows execution of the matching architecture; they are not cross builds.
-The generic Rust-consumer aliases are connected separately, after these inputs.
+具名目标 `native_prefix_windows_{x86_64,aarch64}`、`native_runtime_windows_{x86_64,aarch64}` 和 `native_link_windows_{x86_64,aarch64}` 使用现有的原生配方、运行时检查和 SDK 导出。这些目标仅限 MSVC。它们需要在架构匹配的 Windows 上原生执行；它们不是交叉构建。通用的 Rust 使用者别名会在这些输入之后单独接入。
 
-Provide the complete installed Cygwin/pkgconf repository explicitly. For a public
-Windows build, `.github/scripts/setup-voice-windows.ps1 -Target
-x86_64-pc-windows-msvc -SnapshotArchive <path>` (under `public/` in
-codex-internal) verifies the pinned archive and every input size and SHA-512
-digest, then runs the offline installer against its signed metadata. ARM64 uses
-`aarch64-pc-windows-msvc` and the same Cygwin x64 tools under emulation. The
-installed tool tree stays in the CI temporary directory and is never added to
-a Codex package. The upstream mirror's signed metadata changes over time, so
-the archived snapshot must be supplied separately. Private CI validates this
-public bootstrap against its existing pinned archive. Public release CI obtains
-the same hash-pinned build inputs from the public `openai/codex` release named
-by `voice-cygwin-snapshot.json`. That release also makes the corresponding
-upstream source archives available under `cygwin-build-sources.tar`, with its
-own size and SHA-256 pin. These Cygwin tools run only on the build runner;
-neither archive is included in the user's Codex package.
+请显式提供完整的已安装 Cygwin/pkgconf 仓库。对于公开的 Windows 构建，`.github/scripts/setup-voice-windows.ps1 -Target x86_64-pc-windows-msvc -SnapshotArchive <path>`（在 codex-internal 中位于 `public/` 下）会验证固定的归档以及每个输入的大小和 SHA-512 摘要，然后根据其已签名的元数据运行离线安装程序。ARM64 使用 `aarch64-pc-windows-msvc`，并在模拟下使用相同的 Cygwin x64 工具。已安装的工具目录树保留在 CI 临时目录中，绝不会添加到 Codex 包中。上游镜像的已签名元数据会随时间变化，因此必须单独提供归档的快照。私有 CI 会根据其现有的固定归档验证这个公开的引导过程。公开发布 CI 从 `voice-cygwin-snapshot.json` 所指定的公开 `openai/codex` 发布中获取相同的、哈希固定的构建输入。该发布还以 `cygwin-build-sources.tar` 提供相应的上游源码归档，并单独固定其大小和 SHA-256。这些 Cygwin 工具只在构建运行器上运行；两个归档都不包含在用户的 Codex 包中。
 
-The default
-`windows_installed_tools` label setting is empty and fails if a Windows action
-needs it. This keeps ordinary public dependency queries independent of private
-provisioning; it does not silently omit tools from a requested Windows build.
-The module does not download that installed tree or accept compiler licenses.
+默认的 `windows_installed_tools` 标签设置为空，如果某个 Windows 操作需要它，则会失败。这使普通的公开依赖查询不依赖于私有预置；它不会在无提示的情况下从所请求的 Windows 构建中省略工具。该模块不会下载已安装的目录树，也不会接受编译器许可证。
 
-After provisioning, a native PowerShell invocation is:
+完成预置后，原生 PowerShell 调用如下：
 
 ```powershell
 $hostArch = $env:PROCESSOR_ARCHITEW6432
@@ -284,23 +104,8 @@ bazel build //third_party/voice:native_link_windows_x86_64 `
   --action_env="PROCESSOR_ARCHITECTURE=$hostArch" --host_action_env="PROCESSOR_ARCHITECTURE=$hostArch"
 ```
 
-Use `native_link_windows_aarch64` on native ARM64 Windows. Existing MSVC license
-acceptance requirements still apply. `SystemRoot` must be a fixed action value,
-not the inherited form `--action_env=SystemRoot`; Bazel analysis cannot inspect
-that inherited value. The action validates the Windows command directory and
-constructs its tool search path from declared inputs, not developer PATH entries.
+在原生 ARM64 Windows 上请使用 `native_link_windows_aarch64`。现有的 MSVC 许可证接受要求仍然适用。`SystemRoot` 必须是固定的操作值，而不是继承形式 `--action_env=SystemRoot`；Bazel 分析无法检查该继承值。该操作会验证 Windows 命令目录，并根据声明的输入（而不是开发者的 PATH 条目）构造其工具搜索路径。
 
-Compiler, SDK, Python and CMake inputs use the existing pinned repositories.
-CMake and Cygwin execute as x64 under emulation on ARM64; compiler, SDK tools,
-Python and pkgconf match the native architecture. Complete support, include and
-library files are declared, and installed entrypoints must match the supplied
-target/architecture manifest and belong to that declared tree. This does not
-turn caller-provided files into authenticated inputs: provisioning retains that
-responsibility. These build tools must never enter shipped Codex packages.
+编译器、SDK、Python 和 CMake 输入使用现有的固定仓库。在 ARM64 上，CMake 和 Cygwin 在模拟下以 x64 执行；编译器、SDK 工具、Python 和 pkgconf 与原生架构匹配。完整的支持文件、include 文件和库文件均已声明，已安装的入口点必须匹配所提供的目标/架构清单，并属于该声明的目录树。这并不会使调用方提供的文件成为经过身份验证的输入：该责任仍由预置过程承担。这些构建工具绝不能进入交付的 Codex 包。
 
-Windows link inputs pair SDK import libraries with the corresponding prepared
-DLLs. DLLs, plugins and the receipt remain under the normal native-link runfiles
-layout; Windows receives no ELF or Mach-O runtime-search flags. This capability
-still needs real native x64/ARM64 Bazel execution and consumer validation before
-it establishes complete Windows voice support. The existing direct native recipe
-passing on Windows does not prove this new Bazel input and execution path.
+Windows 链接输入将 SDK 导入库与相应的已准备 DLL 配对。DLL、插件和回执仍位于常规的 native-link runfiles 布局下；Windows 不会收到 ELF 或 Mach-O 的运行时搜索标志。在确立完整的 Windows 语音支持之前，此能力仍需要真实的原生 x64/ARM64 Bazel 执行和使用者验证。现有的直接原生配方在 Windows 上通过，并不能证明这条新的 Bazel 输入和执行路径可行。

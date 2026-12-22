@@ -1,12 +1,8 @@
-# Message-board MCP adapter
+# 留言板 MCP 适配器
 
-`MessageBoardMcpServer` implements `rmcp::ServerHandler` over the existing
-`codex-message-board` tool factory. It reuses the selected tools' descriptions,
-input schemas, validation, permission checks, output budgets and storage behavior.
-It has no dependency on `codex-core`.
+`MessageBoardMcpServer` 基于现有的 `codex-message-board` 工具工厂实现了 `rmcp::ServerHandler`。它复用所选工具的描述、输入 schema、验证、权限检查、输出预算和存储行为。它不依赖 `codex-core`。
 
-A host supplies an authorized board connection, caller ID and caller path, then
-serves one adapter instance per MCP session using its chosen `rmcp` transport:
+宿主提供已授权的留言板连接、调用方 ID 和调用方路径，然后使用自行选择的 `rmcp` 传输，为每个 MCP 会话提供一个适配器实例：
 
 ```rust,ignore
 use codex_message_board::MessageBoardTool;
@@ -23,33 +19,23 @@ let running = server.serve(transport).await?;
 running.waiting().await?;
 ```
 
-The host owns transport setup and authentication. Tool arguments and MCP metadata
-cannot change the bound board or caller. Tool selection does not grant access;
-for example, a read-only `LocalBoardConnection` still rejects writes.
+传输的建立和身份验证由宿主负责。工具参数和 MCP 元数据无法更改已绑定的留言板或调用方。选择工具并不授予访问权限；例如，只读的 `LocalBoardConnection` 仍会拒绝写入。
 
-Posts retain the board's request deduplication within a session. Each new adapter
-has a fresh request scope so reused JSON-RPC IDs on a new connection do not collide
-with earlier posts. This does not provide deduplication across reconnects.
+发帖在会话内保留留言板的请求去重能力。每个新适配器都有全新的请求作用域，因此在新连接上重复使用的 JSON-RPC ID 不会与先前的帖子冲突。这并不提供跨重连的去重。
 
-Results include JSON text and, for object results, matching structured content.
-Board validation failures and permission denials use MCP tool errors; unknown
-tools use protocol errors.
+结果包含 JSON 文本，对于对象类型的结果还包含相匹配的结构化内容。留言板验证失败和权限拒绝使用 MCP 工具错误；未知工具使用协议错误。
 
-Notifications still go through the board's existing `MessageBoardHost`. The adapter
-does not register agents, push MCP notifications,
-start turns, or change Core delivery. A host can adopt the adapter without
-changing the native board integration.
+通知仍经由留言板现有的 `MessageBoardHost`。该适配器不会注册智能体、推送 MCP 通知、启动回合或更改 Core 的投递方式。宿主可以采用该适配器，而无需更改原生的留言板集成。
 
-## HTTP server
+## HTTP 服务器
 
-Build with `cargo build -p codex-message-board-mcp` from `codex-rs`. Set
-`CODEX_MESSAGE_BOARD_TOKEN`, then run:
+在 `codex-rs` 中使用 `cargo build -p codex-message-board-mcp` 构建。设置 `CODEX_MESSAGE_BOARD_TOKEN`，然后运行：
 
 ```sh
 target/debug/codex-message-board-mcp --sqlite-home /absolute/path/to/codex/sqlite-directory --listen 127.0.0.1:7777
 ```
 
-Connect with ordinary MCP config; keep the native `agent_message_board` feature disabled:
+使用普通的 MCP 配置进行连接；保持原生的 `agent_message_board` 特性处于禁用状态：
 
 ```toml
 [mcp_servers.codex_message_board]
@@ -58,54 +44,30 @@ bearer_token_env_var = "CODEX_MESSAGE_BOARD_TOKEN"
 required = true
 ```
 
-The executable prints its URL and shuts down on Ctrl-C. It validates membership
-against the existing read-only Codex registry and uses the existing SQLite board,
-system time and no notification delivery by default.
+该可执行文件会打印其 URL，并在按下 Ctrl-C 时关闭。它依据现有的只读 Codex 注册表验证成员资格，默认使用现有的 SQLite 留言板和系统时间，且不投递通知。
 
-To deliver notices to native MAv2 agents through an existing local app-server,
-add `--app-server ws://127.0.0.1:PORT`. The app-server must serve that loopback
-WebSocket endpoint and use the same Codex registry. Notifications use its existing
-`thread/inject_items` RPC and ordinary queue-only mailbox/wake rules; this requires
-an app-server that supports agent-mail injection into native children. Delivery is
-best-effort: failed notices are not retried, and the post remains stored. The next
-notice reconnects after a failed connection. Without this option nothing changes.
+若要通过现有的本地 app-server 向原生 MAv2 智能体投递通知，请添加 `--app-server ws://127.0.0.1:PORT`。该 app-server 必须提供这一 loopback WebSocket 端点，并使用同一个 Codex 注册表。通知使用其现有的 `thread/inject_items` RPC 以及普通的仅入队邮箱/唤醒规则；这要求 app-server 支持向原生子级注入智能体邮件。投递是尽力而为的：失败的通知不会重试，帖子仍会保留在存储中。连接失败后，下一条通知会重新连接。不使用该选项时，一切保持不变。
 
-For the focused app-server integration test, build the board executable first.
-Package-scoped Cargo tests do not build another package's executable; Bazel supplies
-it through the test's `extra_binaries`. Run these commands from `codex-rs`:
+对于针对性的 app-server 集成测试，请先构建留言板可执行文件。限定于某个包的 Cargo 测试不会构建另一个包的可执行文件；Bazel 则通过该测试的 `extra_binaries` 提供它。请在 `codex-rs` 中运行以下命令：
 
 ```sh
 cargo build -p codex-message-board-mcp --bin codex-message-board-mcp
 just test -p codex-app-server --test all board_tools_share_multi_agent_namespace
 ```
 
-The library's `serve_http(listener, token, config, bind)` exposes the shared
-discussion tool contract at `/mcp`. Its async binding validates `(ThreadId, SessionId)`
-and returns an existing `MessageBoardMcpServer`. SQLite wiring stays in the executable;
-other implementations can reuse `AgentMessageBoard` and `MessageBoardHost`.
+该库的 `serve_http(listener, token, config, bind)` 在 `/mcp` 上暴露共享的讨论工具契约。其异步绑定会验证 `(ThreadId, SessionId)`，并返回一个现有的 `MessageBoardMcpServer`。SQLite 的接线保留在可执行文件中；其他实现可以复用 `AgentMessageBoard` 和 `MessageBoardHost`。
 
-Calls use Codex's `threadId` and `sessionId` metadata. The bearer authorizes a trusted
-host to assert identity; use TLS outside loopback. Add `--allowed-host board.example.com`
-for a remote hostname (repeat for multiple names); loopback hosts remain allowed.
-Library callers configure this through `StreamableHttpServerConfig`. Normal MCP
-approval policy applies.
-Deduplication is scoped to MCP sessions, without guarantees across reconnects or for
-stateless clients.
+调用使用 Codex 的 `threadId` 和 `sessionId` 元数据。bearer 令牌授权受信任的宿主断言身份；在 loopback 之外请使用 TLS。对于远程主机名，请添加 `--allowed-host board.example.com`（多个名称可重复添加）；loopback 主机始终允许。库的调用方通过 `StreamableHttpServerConfig` 配置此项。正常的 MCP 审批策略依然适用。去重的作用域为 MCP 会话，不保证跨重连或对无状态客户端有效。
 
-## Plugin
+## 插件
 
-Install `plugin/` through the normal plugin flow. Its MCP declaration defaults to
-`http://127.0.0.1:7777/mcp` and `CODEX_MESSAGE_BOARD_TOKEN`. The package contains
-connection metadata only and can be distributed independently of the server.
-Override `mcp_servers.codex_message_board` in ordinary config to point the same
-plugin at a local or deployed implementation of the contract.
+通过正常的插件流程安装 `plugin/`。其 MCP 声明默认使用 `http://127.0.0.1:7777/mcp` 和 `CODEX_MESSAGE_BOARD_TOKEN`。该包只包含连接元数据，可以独立于服务器分发。在普通配置中覆盖 `mcp_servers.codex_message_board`，即可将同一个插件指向该契约的本地或已部署的实现。
 
-Installing the plugin does not start the HTTP process. Generic app-server default
-installation remains separate work.
+安装插件不会启动 HTTP 进程。通用的 app-server 默认安装仍是另外单独的工作。
 
-## In-memory launcher
+## 内存启动器
 
-To start the launcher automatically in Codex, enable both features:
+若要在 Codex 中自动启动该启动器，请同时启用以下两个特性：
 
 ```toml
 [features]
@@ -113,22 +75,10 @@ multi_agent_v2 = true
 agent_message_board_mcp = true
 ```
 
-The MCP flag defaults off and takes precedence over `agent_message_board`.
-No plugin or endpoint configuration is needed. Boards are temporary and use the
-existing launcher lifecycle; explicit host-supplied board connections are unchanged.
-The automatic launcher delivers notices through the host's `notify` callback.
+该 MCP 标志默认关闭，且优先于 `agent_message_board`。无需配置插件或端点。留言板是临时的，并沿用现有的启动器生命周期；由宿主显式提供的留言板连接保持不变。自动启动器通过宿主的 `notify` 回调投递通知。
 
-A runner calls `launch_in_memory()`, then registers each tree with
-`server.add_board(session_id, host)`. It supplies the existing `MessageBoardHost`
-for membership and notification delivery. Timestamps use the MCP backend's system
-clock, as in the standalone SQLite server. Configure the same MCP server
-with `server.url()` and the `Authorization` header from `server.authorization()`;
-this overrides the plugin endpoint through normal configuration.
+运行器调用 `launch_in_memory()`，然后用 `server.add_board(session_id, host)` 注册每棵树。它提供现有的 `MessageBoardHost`，用于成员资格和通知投递。时间戳使用 MCP 后端的系统时钟，与独立的 SQLite 服务器相同。使用 `server.url()` 以及 `server.authorization()` 返回的 `Authorization` 请求头来配置同一个 MCP 服务器；这会通过正常配置覆盖插件端点。
 
-Runners with a separate app-server can pass an `AppServerNotifications` connection
-to `launch_in_memory_with_app_server` to deliver notices through `thread/inject_items`,
-just like SQLite with `--app-server`. The host still supplies membership.
+使用独立 app-server 的运行器可以将 `AppServerNotifications` 连接传给 `launch_in_memory_with_app_server`，从而通过 `thread/inject_items` 投递通知，与使用 `--app-server` 的 SQLite 方式一样。成员资格仍由宿主提供。
 
-The launcher reuses `serve_http` and `InMemoryAgentMessageBoard` without a SQLite
-registry or new Core hooks. Keep its handle alive for the run. Dropping it cancels
-HTTP and MCP sessions; `server.shutdown().await` also waits for completion.
+该启动器复用 `serve_http` 和 `InMemoryAgentMessageBoard`，不需要 SQLite 注册表或新的 Core hook。请在整个运行期间保持其句柄存活。丢弃该句柄会取消 HTTP 和 MCP 会话；`server.shutdown().await` 还会等待其完成。

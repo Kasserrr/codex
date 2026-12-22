@@ -1,3 +1,3 @@
-# Getting started with Codex CLI
+# Codex CLI 入门
 
-For an overview of Codex CLI features, see [this documentation](https://developers.openai.com/codex/cli/features#running-in-interactive-mode).
+有关 Codex CLI 功能的概览，请参阅[此文档](https://developers.openai.com/codex/cli/features#running-in-interactive-mode)。

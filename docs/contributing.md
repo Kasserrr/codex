@@ -1,39 +1,39 @@
-## Contributing
+## 贡献
 
-We welcome community contributions through the [openai/codex issue tracker](https://github.com/openai/codex/issues). Bug reports, root-cause analyses, and feature requests help us understand what matters most and improve Codex.
+我们欢迎社区通过 [openai/codex 问题跟踪器](https://github.com/openai/codex/issues)做出贡献。Bug 报告、根因分析和功能请求能帮助我们了解什么最重要，并改进 Codex。
 
-**We do not accept external code contributions or pull requests.**
+**我们不接受外部代码贡献或 pull request。**
 
-### Why we do not accept external code contributions
+### 为什么我们不接受外部代码贡献
 
-Effective changes to Codex require architectural context, an understanding of system-level constraints, and visibility into the project's roadmap. External pull requests often focus on issues that are lower priority, affect a small number of users, or need substantial changes to fit the broader system. Reviewing and iterating on those changes can take more time than implementing a fix directly, diverting attention from higher-priority work.
+对 Codex 做出有效的更改，需要掌握架构背景、理解系统级约束，并了解项目路线图。外部 pull request 关注的往往是优先级较低、只影响少数用户，或需要大幅修改才能融入整个系统的问题。审查和迭代这些更改所花的时间可能比直接实现修复还要多，从而分散对更高优先级工作的注意力。
 
-Community expertise is most valuable when shared through detailed bug reports, reproduction steps, logs, root-cause analysis, and design discussions in issues. Understanding the problem, identifying the right solution, and prioritizing the work are typically the hard parts; implementation is comparatively straightforward with the help of Codex itself.
+社区的专业知识在通过 issue 中详细的 bug 报告、复现步骤、日志、根因分析和设计讨论来分享时最有价值。理解问题、找到正确的解决方案以及确定工作优先级通常才是难点；有了 Codex 自身的帮助，实现相对简单。
 
-For these reasons, we focus community contributions on issue reports, analysis, and feedback, while the Codex team handles code changes.
+出于这些原因，我们将社区贡献集中在问题报告、分析和反馈上，代码更改则由 Codex 团队负责。
 
-### Reporting bugs
+### 报告 bug
 
-Before opening a new issue, search the issue tracker to see whether the problem has already been reported. If it has, add any new information to the existing issue.
+在新建 issue 之前，请先搜索问题跟踪器，看看该问题是否已有人报告。如果已有，请将新信息补充到现有 issue 中。
 
-When reporting a bug, include as much relevant detail as possible:
+报告 bug 时，请尽可能提供相关细节：
 
-- Clear, detailed steps to reproduce the problem.
-- Expected and actual behavior.
-- Your Codex version, operating system, and other relevant environment details.
-- Logs, error messages, or other diagnostic information, with sensitive information removed.
-- Root-cause analysis, technical observations, or potential approaches to a fix, if available.
+- 清晰、详细的问题复现步骤。
+- 预期行为和实际行为。
+- 你的 Codex 版本、操作系统以及其他相关环境信息。
+- 日志、错误消息或其他诊断信息，并移除敏感信息。
+- 根因分析、技术观察或可能的修复思路（如有）。
 
-### Requesting features
+### 请求功能
 
-Open a feature request in the issue tracker, or upvote an existing request that describes the same need. Explain your use case, the behavior you would like, and why it would improve your workflow.
+请在问题跟踪器中提交功能请求，或为描述相同需求的现有请求点赞。请说明你的使用场景、期望的行为，以及它为何能改善你的工作流。
 
-### Community values
+### 社区价值观
 
-- **Be kind and inclusive.** Treat others with respect; we follow the [Contributor Covenant](https://www.contributor-covenant.org/).
-- **Assume good intent.** Written communication is hard, so err on the side of generosity.
-- **Share what you learn.** Reproduction details, logs, and analysis help the entire community.
+- **友善且包容。** 尊重他人；我们遵循 [Contributor Covenant](https://www.contributor-covenant.org/)。
+- **假定他人出于善意。** 书面沟通并不容易，因此请尽量宽厚待人。
+- **分享你的收获。** 复现细节、日志和分析对整个社区都有帮助。
 
-### Security
+### 安全
 
-If you discover a security vulnerability, follow the [security policy](../SECURITY.md) instead of reporting it in a public issue.
+如果你发现安全漏洞，请遵循[安全政策](../SECURITY.md)，不要在公开 issue 中报告。

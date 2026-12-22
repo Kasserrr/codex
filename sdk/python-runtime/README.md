@@ -1,9 +1,7 @@
-# Codex CLI Runtime for Python SDK
+# 用于 Python SDK 的 Codex CLI 运行时
 
-Platform-specific runtime package consumed by the published `openai-codex`.
+平台专用的运行时软件包，供已发布的 `openai-codex` 使用。
 
-This package is staged during release so the SDK can pin an exact Codex CLI
-version without checking platform binaries into the repo.
+此软件包在发布过程中暂存生成，使 SDK 可以固定到确切的 Codex CLI 版本，而无需将各平台的二进制文件签入仓库。
 
-`openai-codex-cli-bin` is intentionally wheel-only. Do not build or publish an
-sdist for this package.
+`openai-codex-cli-bin` 刻意仅以 wheel 形式提供。不要为此软件包构建或发布 sdist。

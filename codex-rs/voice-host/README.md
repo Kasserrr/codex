@@ -1,108 +1,21 @@
-# Private voice helper foundation
+# 私有语音辅助程序基础
 
-`codex-voice-host` establishes the inherited-pipe lifecycle for the proposed
-bundled voice process and owns WebRTC negotiation and opt-in local devices.
-It does not enable voice in the TUI. The existing CLI is unchanged.
+`codex-voice-host` 为拟议的捆绑语音进程建立继承管道的生命周期，并负责 WebRTC 协商和需主动选择启用的本地设备。它不会在 TUI 中启用语音。现有 CLI 保持不变。
 
-Frames are a big-endian u32 length followed by at most 128 KiB of JSON. SDP is
-limited to 64 KiB and redacted in diagnostics. The
-parent sends `hello` with protocol `1` and the helper's exact `buildCommit` before
-receiving `ready`. It then sends `close` and receives `closed` before process exit.
-After `ready`, the parent may send `initializeRuntime` once. `runtimeReady` means
-the physical package's GStreamer library and seven explicit plugins initialized;
-it does not mean an audio session started. Missing or invalid runtime files cause
-the helper to exit without a readiness response or raw native diagnostics. The
-client terminates the helper if initialization fails or exceeds its deadline.
-Unknown fields, incompatible builds, invalid order and oversized frames fail
-closed without echoing input. EOF exits even when the main worker cannot progress.
+帧由一个大端 u32 长度和随后最多 128 KiB 的 JSON 组成。SDP 限制为 64 KiB，并在诊断信息中脱敏。父进程先发送带有协议 `1` 和辅助程序确切 `buildCommit` 的 `hello`，之后才会收到 `ready`。随后它发送 `close`，并在进程退出前收到 `closed`。在 `ready` 之后，父进程可以发送一次 `initializeRuntime`。`runtimeReady` 表示物理包中的 GStreamer 库和七个显式插件已初始化；它并不表示音频会话已启动。运行时文件缺失或无效会使辅助程序退出，且不返回就绪响应，也不输出原始的原生诊断信息。如果初始化失败或超过截止时间，客户端会终止辅助程序。未知字段、不兼容的构建、无效的顺序和超大的帧都会失败即拒绝，且不回显输入。即使主 worker 无法继续推进，遇到 EOF 也会退出。
 
-After `ready`, `startTransport` gathers an `offer`; `applyAnswer` returns
-`transportReady` only when the ordered `oai-events` channel opens. This can run
-without native audio initialization and does not establish audio readiness.
-Negotiation has a deadline; `close` tears down the peer before acknowledging exit.
-UDP and TCP peer tests use real sockets, without a backend or audio devices.
+在 `ready` 之后，`startTransport` 会收集一个 `offer`；`applyAnswer` 只有在有序的 `oai-events` 通道打开时才返回 `transportReady`。这可以在不初始化原生音频的情况下运行，并且不代表音频已就绪。协商有截止时间；`close` 会先拆除对等端，然后才确认退出。UDP 和 TCP 对等端测试使用真实的 socket，不需要后端或音频设备。
 
-After native initialization and transport negotiation, `openDevices` opens the
-default microphone and speaker, initially muted and suppressed. `setAudioControls`
-invalidates old queued audio. Device errors or queue overflow end the helper.
-Startup callbacks emit silence without collecting references until worker service
-begins. After unmute, capture waits for a following callback's device timestamp
-and rejects buffers captured before that cutoff, including buffers crossing it.
-This can discard speech onset; it relies on backend timestamp estimates and does
-not establish a precise physical mute boundary.
-On Linux both streams target 80 ms at 48 kHz and 50 ms at other rates.
-Other platforms target 10 ms. Windows chooses the input buffer for shared
-event-driven capture. Before starting capture, the helper checks the opened
-stream's reported period against the 8,192-frame limit and processing deadline.
-Unknown or incompatible device ranges are rejected. Backends may deliver smaller
-callbacks than requested, so capture and rendered references pack samples into
-full 256-frame queue slots across callbacks without allocating. Each block keeps
-its oldest sample timestamp. Partial blocks are discarded on generation changes
-or rejected capture callbacks, including mute and invalid or backwards capture timestamps.
-Packing retains fewer than 256 samples (5.33 ms at 48 kHz; 32 ms at 8 kHz);
-delivery also waits for the next callback. Speaker rendering remains immediate.
-Selected callbacks must leave room for packing and the 5 ms service interval before capture becomes
-stale at one second. The queue's sample capacity must span more than that service
-interval.
-Processing lag can still overflow a queue. Before devices open, the worker blocks
-on commands instead of polling.
-`devicesOpened` confirms device opening only. Capture now uses Rubato resampling,
-Sonora echo/noise/gain processing and 20 ms Opus encoding before sending RTP.
-Mute resets retained capture history and rejects delayed pre-unmute buffers.
-The receive/decode pipeline and TUI connection remain subsequent stages.
+在原生初始化和传输协商之后，`openDevices` 会打开默认麦克风和扬声器，初始状态为静音且被抑制。`setAudioControls` 会使队列中的旧音频失效。设备错误或队列溢出会使辅助程序终止。在 worker 开始服务之前，启动回调只输出静音，而不收集参考信号。取消静音后，采集会等待后续某次回调的设备时间戳，并拒绝在该截止点之前采集的缓冲区，包括跨越该截止点的缓冲区。这可能会丢弃语音的起始部分；它依赖后端的时间戳估计值，无法确立精确的物理静音边界。在 Linux 上，两个流在 48 kHz 时的目标均为 80 ms，在其他采样率下为 50 ms。其他平台的目标为 10 ms。Windows 会为共享的事件驱动采集自行选择输入缓冲区。在启动采集之前，辅助程序会对照 8,192 帧的限制和处理截止时间，检查已打开的流所报告的周期。未知或不兼容的设备范围会被拒绝。后端交付的回调可能小于请求的大小，因此采集和已渲染参考信号会跨回调将样本打包成完整的 256 帧队列槽，且不进行分配。每个块保留其最早样本的时间戳。发生代次变更或采集回调被拒绝时（包括静音以及无效或倒退的采集时间戳），不完整的块会被丢弃。打包保留的样本少于 256 个（48 kHz 时为 5.33 ms；8 kHz 时为 32 ms）；交付还需等待下一次回调。扬声器渲染仍是即时的。所选回调必须在采集于一秒时变为过期之前，为打包和 5 ms 的服务间隔留出余量。队列的样本容量所覆盖的时长必须大于该服务间隔。处理延迟仍可能使队列溢出。在设备打开之前，worker 会阻塞等待命令，而不是轮询。`devicesOpened` 仅确认设备已打开。采集现在会在发送 RTP 之前使用 Rubato 重采样、Sonora 回声/噪声/增益处理以及 20 ms Opus 编码。静音会重置保留的采集历史，并拒绝延迟到达的取消静音前的缓冲区。接收/解码管线和 TUI 连接仍属后续阶段。
 
-The capture encoder uses `opus 0.4.0` and its bundled `opusic-sys` build, which
-requires CMake and a C compiler. This is separate from the runtime's decoder Opus
-copy; final symbol binding and packaging validation must cover both copies.
+采集编码器使用 `opus 0.4.0` 及其捆绑的 `opusic-sys` 构建，后者需要 CMake 和 C 编译器。它与运行时中解码器所用的 Opus 副本相互独立；最终的符号绑定和打包验证必须涵盖这两个副本。
 
-Cargo Linux builds require ALSA development inputs discoverable by pkg-config
-(for example `libasound2-dev` on Debian/Ubuntu). Bazel uses the declared `alsa_lib`
-source target through `alsa-sys`; macOS uses CoreAudio and Windows uses WASAPI.
-CPAL and its native link inputs belong only to the helper. Producing a closed
-Linux distribution still requires the prepared ALSA SDK/runtime/configuration
-closure; a successful source build does not establish that packaging proof.
+Cargo 的 Linux 构建需要可由 pkg-config 发现的 ALSA 开发输入（例如 Debian/Ubuntu 上的 `libasound2-dev`）。Bazel 通过 `alsa-sys` 使用声明的 `alsa_lib` 源码目标；macOS 使用 CoreAudio，Windows 使用 WASAPI。CPAL 及其原生链接输入只属于辅助程序。生成封闭的 Linux 发行版仍需要已准备好的 ALSA SDK/运行时/配置闭包；源码构建成功并不能证明打包已满足要求。
 
-Bazel stamps the binary with `STABLE_GIT_COMMIT`. Cargo builders must provide the
-same variable; an unstamped source build reports `dev` via `--build-commit` and is
-not a distributable build identity. The client/control crate has no native audio
-dependencies. `VoiceHost` resolves only the physical package's
-`codex-resources/voice/bin/codex-voice-host[.exe]`, filters the child environment,
-and owns process cleanup through `codex-utils-pty`. Its runtime must remain alive
-to reap a dropped helper; explicit `close` waits for process exit.
+Bazel 使用 `STABLE_GIT_COMMIT` 为二进制文件加盖标识。Cargo 构建者必须提供同一变量；未加盖标识的源码构建通过 `--build-commit` 报告 `dev`，这不是可分发的构建标识。客户端/控制 crate 没有原生音频依赖。`VoiceHost` 只解析物理包中的 `codex-resources/voice/bin/codex-voice-host[.exe]`，过滤子进程环境，并通过 `codex-utils-pty` 负责进程清理。它的运行时必须保持存活，才能回收被丢弃的辅助程序；显式的 `close` 会等待进程退出。
 
-For private feasibility artifacts, `third_party/voice/assemble_package.py` copies
-an existing validated package into a fresh output and adds the helper. Supply
-`--package`, `--helper`, `--voice-target`, `--build-commit`, `--output`, and
-`--runtime <prepared-runtime>`.
-Linux MUSL apps require same-architecture GNU helpers; other targets must match.
-The package version must end in `+<build-commit>`. The manifest records declared
-build provenance and file hashes, not authentication or binary architecture proof.
-The required runtime includes the platform preparer's selected libraries and
-`runtime.json` beside the helper. The assembler checks the target,
-pinned source manifest, plugin list, relative paths and file hashes, then checks
-the copied hashes again. It preserves `lib/` and `plugins/` on macOS, `lib/` and
-`lib/gstreamer-1.0/` on Linux, and the shared `bin/` on Windows. Unlisted files are
-not copied. The package manifest records every included runtime file and the
-unchanged runtime receipt.
-Helper-only assembly is no longer supported: native bindings require shared
-libraries before the helper enters `main`, including for lifecycle calls.
+对于私有的可行性验证 artifact，`third_party/voice/assemble_package.py` 会将现有的已验证包复制到全新的输出中，并加入辅助程序。请提供 `--package`、`--helper`、`--voice-target`、`--build-commit`、`--output` 和 `--runtime <prepared-runtime>`。Linux MUSL 应用需要相同架构的 GNU 辅助程序；其他目标必须匹配。包版本必须以 `+<build-commit>` 结尾。清单记录声明的构建来源和文件哈希，而不是身份验证或二进制架构的证明。所需的运行时包括由平台准备程序选定的库，以及位于辅助程序旁的 `runtime.json`。组装程序会检查目标、固定的源码清单、插件列表、相对路径和文件哈希，然后再次检查复制后的哈希。它在 macOS 上保留 `lib/` 和 `plugins/`，在 Linux 上保留 `lib/` 和 `lib/gstreamer-1.0/`，在 Windows 上保留共享的 `bin/`。未列出的文件不会被复制。包清单会记录每个包含在内的运行时文件以及未经更改的运行时回执。不再支持仅组装辅助程序：原生绑定要求在辅助程序进入 `main` 之前就具备共享库，包括在进行生命周期调用时。
 
-This accepts a development runtime receipt, not an authenticated release. It
-does not repeat native loader inspection or establish trust in the build inputs.
-The helper opens only physical packaged paths. The parent fixes GStreamer search
-paths to empty, disables registry updates/forking, and points its registry to the
-OS null device. Windows loads use only the DLL's directory and System32. Native
-libraries remain loaded until helper exit, even after partial initialization,
-because GStreamer registers process-global callbacks. The small private C ABI
-bootstrap does not expose native pointers to the parent or link native libraries
-into ordinary Codex. The existing `libloading` dependency supplies OS loading.
-Media/privacy controls, a full media binding layer and actual audio proof remain
-integration stages; a prepared runtime is required for packaged lifecycle calls.
+这里接受的是开发用运行时回执，而不是经过身份验证的发布版本。它不会重复执行原生加载器检查，也不会确立对构建输入的信任。辅助程序只打开物理的已打包路径。父进程将 GStreamer 搜索路径固定为空，禁用注册表更新/fork，并将其注册表指向操作系统的空设备。Windows 加载时仅使用 DLL 所在目录和 System32。原生库会一直保持加载状态，直到辅助程序退出，即使只完成了部分初始化也是如此，因为 GStreamer 会注册进程全局的回调。小型私有 C ABI 引导层不会向父进程暴露原生指针，也不会将原生库链接到普通的 Codex 中。操作系统加载功能由现有的 `libloading` 依赖提供。媒体/隐私控制、完整的媒体绑定层以及实际的音频验证仍属集成阶段；已打包的生命周期调用需要已准备好的运行时。
 
-The ignored `packaged_runtime` integration test uses real libraries prepared for
-the host platform. From `codex-rs`, run
-`CODEX_TEST_VOICE_RUNTIME=/absolute/prepared/runtime just test -p codex-voice-host --test packaged_runtime --run-ignored all`.
-It copies and relocates the runtime with the real helper, checks client
-initialization and close, and rejects duplicate initialization. This requires
-native inputs separately; ordinary CI does not run this ignored test. It tests
-helper loading, not microphone, speaker, backend, or release behavior.
+被忽略的 `packaged_runtime` 集成测试使用为宿主平台准备的真实库。在 `codex-rs` 目录下运行 `CODEX_TEST_VOICE_RUNTIME=/absolute/prepared/runtime just test -p codex-voice-host --test packaged_runtime --run-ignored all`。它会将运行时与真实的辅助程序一起复制并重定位，检查客户端初始化和关闭，并拒绝重复初始化。这需要另行准备原生输入；普通 CI 不会运行这个被忽略的测试。它测试的是辅助程序的加载，而不是麦克风、扬声器、后端或发布行为。

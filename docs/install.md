@@ -1,18 +1,18 @@
-## Installing & building
+## 安装与构建
 
-### System requirements
+### 系统要求
 
-| Requirement                 | Details                                                         |
-| --------------------------- | --------------------------------------------------------------- |
-| Operating systems           | macOS 12+, Ubuntu 20.04+/Debian 10+, or Windows 11 **via WSL2** |
-| Git (optional, recommended) | 2.23+ for built-in PR helpers                                   |
-| RAM                         | 4-GB minimum (8-GB recommended)                                 |
+| 要求              | 详情                                                                |
+| ----------------- | ------------------------------------------------------------------- |
+| 操作系统          | macOS 12+、Ubuntu 20.04+/Debian 10+，或 Windows 11（**通过 WSL2**） |
+| Git（可选，推荐） | 2.23+，用于内置的 PR 辅助功能                                       |
+| RAM               | 最低 4 GB（推荐 8 GB）                                              |
 
 ### DotSlash
 
-The GitHub Release also contains a [DotSlash](https://dotslash-cli.com/) file for the Codex CLI named `codex`. Using a DotSlash file makes it possible to make a lightweight commit to source control to ensure all contributors use the same version of an executable, regardless of what platform they use for development.
+GitHub Release 中还包含一个用于 Codex CLI 的 [DotSlash](https://dotslash-cli.com/) 文件，名为 `codex`。借助 DotSlash 文件，只需向源代码管理提交一个轻量级 commit，就能确保所有贡献者使用同一版本的可执行文件，无论他们在哪个平台上开发。
 
-### Build from source
+### 从源码构建
 
 ```bash
 # Clone the repository and navigate to the root of the Cargo workspace.
@@ -49,19 +49,19 @@ just test
 # time and `target/` disk usage by compiling additional feature combinations.
 ```
 
-## Tracing / verbose logging
+## 跟踪 / 详细日志
 
-Codex is written in Rust, so it honors the `RUST_LOG` environment variable to configure its logging behavior.
+Codex 使用 Rust 编写，因此支持通过 `RUST_LOG` 环境变量配置其日志行为。
 
-By default, each TUI launch writes its own plaintext diagnostics under `$CODEX_HOME/log/tui/`. Each run keeps its two most recent files, up to 1 MiB each. At startup the TUI removes runs that have been inactive for 72 hours. These files exclude embedded app-server events and spans and use a fixed filter, so `RUST_LOG=off` does not disable them.
+默认情况下，每次启动 TUI 都会在 `$CODEX_HOME/log/tui/` 下写入各自的明文诊断信息。每次运行保留最近的两个文件，每个最大 1 MiB。TUI 启动时会移除已有 72 小时不活跃的运行所留下的文件。这些文件不包含内嵌 app-server 的事件和 span，并使用固定的过滤器，因此 `RUST_LOG=off` 不会禁用它们。
 
-Setting `log_dir` moves these files to `<log_dir>/tui/` and enables an additional `codex-tui.log` that honors `RUST_LOG`.
+设置 `log_dir` 会将这些文件移至 `<log_dir>/tui/`，并额外启用一个遵循 `RUST_LOG` 的 `codex-tui.log`。
 
 ```bash
 codex -c log_dir=./.codex-log
 tail -F ./.codex-log/codex-tui.log
 ```
 
-The non-interactive mode (`codex exec`) defaults to `RUST_LOG=error`, but messages are printed inline, so there is no need to monitor a separate file.
+非交互模式（`codex exec`）默认使用 `RUST_LOG=error`，但消息会直接内联打印，因此无需监视单独的文件。
 
-See the Rust documentation on [`RUST_LOG`](https://docs.rs/env_logger/latest/env_logger/#enabling-logging) for more information on the configuration options.
+有关配置选项的更多信息，请参阅 Rust 文档中关于 [`RUST_LOG`](https://docs.rs/env_logger/latest/env_logger/#enabling-logging) 的说明。

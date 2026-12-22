@@ -1,46 +1,30 @@
-# Headers, primary, and secondary text
+# 标题、主要文本与次要文本
 
-- **Headers:** Use `bold`. For markdown with various header levels, leave in the `#` signs.
-- **Primary text:** Default.
-- **Secondary text:** Use `style::secondary_text_style()` for shared footer descriptions and
-  status lines. It resolves a readable muted foreground when the terminal palette is known
-  and clears inherited dim/bold modifiers. Other secondary surfaces may still use `dim`.
+- **标题**：使用 `bold`。对于包含多级标题的 markdown，保留 `#` 符号。
+- **主要文本**：默认样式。
+- **次要文本**：共享的页脚描述和状态行使用 `style::secondary_text_style()`。当终端调色板已知时，它会解析出可读的弱化前景色，并清除继承的 dim/bold 修饰。其他次要界面仍可使用 `dim`。
 
-- **Keyboard hints:** Use `key_hint` span helpers for compact, uniformly bold shortcut labels
-  and readable secondary descriptions. Include `+`, `/`, and chord separators in the label's
-  emphasis. The `?` shortcut reference uses readable accent-colored keys
-  without bold. Separate composer footer actions with `·`.
-  For example, build `esc close` from the Escape binding's display label and the action
-  `close`. Don't type `Esc` or choose a separate key color in a view or mockup.
+- **键盘提示**：使用 `key_hint` span 辅助函数，生成紧凑、统一加粗的快捷键标签和可读的次要描述。标签的强调范围应包含 `+`、`/` 以及组合键序列的分隔符。`?` 快捷键参考使用可读的强调色按键，不加粗。输入框页脚的各操作之间用 `·` 分隔。例如，用 Escape 绑定的显示标签和操作 `close` 构建 `esc close`。不要在视图或 mockup 中手写 `Esc` 或另选按键颜色。
 
-# Foreground colors
+# 前景色
 
-- **Default:** Most of the time, just use the default foreground color. `reset` can help get it back.
-- **Active controls and input emphasis:** Use `style::accent_style()` or
-  `style::accent_color_on(background)` for text on a painted surface.
-- **Semantic statuses:** Use `style::status_style(StatusTone)`; terminal-owned ANSI
-  colors remain the fallback for limited palettes.
-- **Success and additions:** Use ANSI `green`.
-- **Errors, failures and deletions:** Use ANSI `red`.
-- **Codex:** Use ANSI `magenta`.
+- **默认**：大多数情况下，直接使用默认前景色即可。`reset` 可用于恢复默认前景色。
+- **活动控件和输入强调**：使用 `style::accent_style()`；对于绘制了背景的界面上的文本，使用 `style::accent_color_on(background)`。
+- **语义状态**：使用 `style::status_style(StatusTone)`；对于受限调色板，仍以终端自有的 ANSI 颜色作为回退。
+- **成功和新增**：使用 ANSI `green`。
+- **错误、失败和删除**：使用 ANSI `red`。
+- **Codex**：使用 ANSI `magenta`。
 
-# Avoid
+# 避免事项
 
-- Avoid unchecked custom foreground colors. Use `style::readable_color_on(color, background)`
-  for theme-derived text, passing the background actually painted behind it. `None` means
-  the terminal background; color reduction is included in the contrast check. When the
-  background is unknown, supported theme colors are preserved rather than guessed.
-  Generic code renderers preserve configured syntax foregrounds; diff rendering resolves
-  them against its add/delete fills.
-- Avoid ANSI `black` & `white` as foreground colors because the default terminal theme color will do a better job. (Use `reset` if you need to in order to get those.) The exception is if you need contrast rendering over a manually colored background.
-- Avoid ANSI `blue` and `yellow` because for now the style guide doesn't use them. Prefer a foreground color mentioned above.
+- 避免使用未经检查的自定义前景色。对于由主题派生的文本，使用 `style::readable_color_on(color, background)`，并传入其背后实际绘制的背景。`None` 表示终端背景；对比度检查已将颜色降级考虑在内。背景未知时，会保留受支持的主题颜色，而不是进行猜测。通用代码渲染器保留配置的语法前景色；diff 渲染则会根据其新增/删除填充色来解析语法前景色。
+- 避免将 ANSI `black` 和 `white` 用作前景色，因为默认终端主题颜色的效果会更好。（如果需要得到这些颜色，请使用 `reset`。）例外情况是需要在手动着色的背景上进行对比渲染。
+- 避免使用 ANSI `blue` 和 `yellow`，因为目前样式指南不使用它们。优先使用上文提到的前景色。
 
-(There are some rules to try to catch this in `clippy.toml`.)
+（`clippy.toml` 中有一些规则会尝试捕获此类问题。）
 
-# Menu descriptions
+# 菜单描述
 
-- Prefer concise built-in option descriptions and disabled-option explanations without trailing
-  periods.
-- When a description needs multiple sentences, keep normal punctuation, including the final period.
-  Do not combine sentences at the expense of clarity.
-- Preserve externally supplied descriptions as written.
+- 内置选项的描述和禁用选项的说明应尽量简洁，末尾不加句号。
+- 当描述需要多个句子时，保留正常标点，包括最后的句号。不要为了合并句子而牺牲清晰度。
+- 外部提供的描述按原文保留。

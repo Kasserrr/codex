@@ -1,5 +1,5 @@
-The changelog can be found on the [releases page](https://github.com/openai/codex/releases).
+更新日志请见 [releases 页面](https://github.com/openai/codex/releases)。
 
-## Unreleased
+## 未发布
 
-- Fix missing command lifecycle events when unified exec cannot create a process, preserving approval rejection and sandbox retry behavior. Thanks @Marvinthebored ([#44557](https://github.com/openai/codex/issues/44557)).
+- 修复 unified exec 无法创建进程时缺失命令生命周期事件的问题，同时保留审批拒绝和沙箱重试行为。感谢 @Marvinthebored（[#44557](https://github.com/openai/codex/issues/44557)）。

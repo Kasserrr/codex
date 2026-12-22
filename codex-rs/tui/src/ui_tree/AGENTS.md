@@ -1,28 +1,25 @@
-For object-shaped UI tree types, pair `#[serde(remote = "Self")]` with
-`impl_object_serde!` in `decode.rs`. Always decode through the `Deserialize` trait.
-Only the guard may call the inherent `Type::deserialize`, which accepts positional arrays.
+对于对象形态的 UI 树类型，请将 `#[serde(remote = "Self")]` 与 `decode.rs` 中的 `impl_object_serde!` 搭配使用。始终通过 `Deserialize` trait 解码。只有该守卫可以调用固有的 `Type::deserialize`，后者接受按位置排列的数组。
 
-## Rendering contract
+## 渲染契约
 
-- For shared UI Tree behavior, use the upstream declarations for documented semantics and pinned React renders for observable behavior the declarations leave open.
-- An intentional terminal difference needs a fixture and a short rationale. Terminal allocation uses whole cells. Preserve the current allocation and overflow policies until a behavior change has been reviewed explicitly.
-- Bound repeated intrinsic measurements within each layout pass. Check that shared and fresh passes agree across increasing and decreasing height limits. A measurement that reaches its cap is only a lower bound. Exercise nested clamps and spacer rows with a depth sweep.
-- Retain viewport-relative geometry. Validate run and marker bounds before clipping. Changing the origin, theme or hyperlink policy must match fresh paint without another layout. Repeated measure and paint at stable, different heights must reuse both results.
-- Regeneration may replace recorded expectations. Run all applicable independent rendering invariants before writing any fixtures. A failed invariant must leave every fixture unchanged.
-- Paint stays inside the supplied viewport, including when the viewport starts at a nonzero origin. Clipping and replacement preserve whole graphemes. Glyphs, whitespace, colors, modifiers, and hyperlink coverage are observable output.
-- A complete layout whose content does not stretch with height paints the same occupied cells when given additional height. Measure-then-paint and resize-away-and-back must agree with fresh paint at the same final bounds.
-- Keep text-local `maxLines` behavior and outer viewport overflow independently testable. Exercise their interaction with sibling allocation and styling when changing either path.
-- Apply React parity to every fixture automatically. Keep terminal snapshot regeneration independent of browser references, exceptions and executed assertions. Test that a plausible broken rendering fails the comparison even after terminal regeneration. Give alignment cases an independent reference edge. Add negative tests for new comparison logic.
-- Extend the bounded tree generator when adding layout behavior. Reduce failures to a named fixture and verify the regression test by reintroducing the bug after the fix.
-- For every renderer bug, check whether the general verification suite catches it with its dedicated regression fixture excluded. Run the broken renderer, the fix, and the deliberately reintroduced bug. If the general checks miss it, strengthen the generator, invariant or comparison rule wherever practical. Report which independent check failed and any remaining blind spot.
-- Add a small wire fixture and a full-cell expectation for a rendering fix. Test optimizations against the corresponding fresh or unoptimized behavior when changing how the renderer reuses measurements or layouts. Consumer-specific behavior belongs in that consumer’s tests.
+- 对于共享的 UI Tree 行为，有文档说明的语义以上游声明为准；声明未作规定的可观察行为以固定版本的 React 渲染结果为准。
+- 有意为之的终端差异需要一个 fixture 和简短的理由说明。终端分配使用整数单元格。在行为变更经过明确审查之前，保留当前的分配和溢出策略。
+- 在每次布局过程中，对重复的固有尺寸测量设置上限。检查共享过程与全新过程在高度限制递增和递减时结果一致。达到上限的测量值只是一个下界。通过深度扫描覆盖嵌套的 clamp 和 spacer 行。
+- 保留相对于视口的几何信息。在裁剪之前验证 run 和标记的边界。更改原点、主题或超链接策略后，必须在不重新布局的情况下与全新绘制一致。在稳定但不同的高度上重复测量和绘制时，必须复用两者的结果。
+- 重新生成可能会替换已记录的预期结果。在写入任何 fixture 之前，运行所有适用的独立渲染不变量检查。任一不变量失败时，所有 fixture 都必须保持不变。
+- 绘制须保持在所提供的视口之内，包括视口从非零原点开始的情况。裁剪和替换须保留完整的字素。字形、空白、颜色、修饰符和超链接覆盖范围都是可观察的输出。
+- 如果完整布局的内容不随高度拉伸，那么在给予额外高度时，它绘制的占用单元格应保持相同。先测量后绘制，以及调整大小后再恢复，都必须与在相同最终边界下的全新绘制一致。
+- 让文本局部的 `maxLines` 行为与外层视口溢出能够各自独立测试。更改任一路径时，都要覆盖它们与同级分配和样式的交互。
+- 自动对每个 fixture 应用 React 一致性检查。让终端快照的重新生成独立于浏览器参考、例外情况和已执行的断言。测试看似合理的错误渲染即使在终端快照重新生成之后仍会使比较失败。为对齐用例提供独立的参考边缘。为新的比较逻辑添加负面测试。
+- 添加布局行为时，扩展有界树生成器。将失败缩减为一个具名 fixture，并在修复之后重新引入该 bug 来验证回归测试。
+- 对于每个渲染器 bug，检查通用验证套件在排除其专用回归 fixture 的情况下能否捕获它。分别运行有问题的渲染器、修复版本以及刻意重新引入的 bug。如果通用检查未能捕获，请在可行之处加强生成器、不变量或比较规则。报告是哪项独立检查失败，以及仍然存在的盲区。
+- 为渲染修复添加一个小型 wire fixture 和一份全单元格预期结果。更改渲染器复用测量或布局的方式时，请对照相应的全新或未优化行为来测试优化。特定于使用方的行为应放在该使用方的测试中。
 
-The visual fixtures live in `../../tests/fixtures/ui_tree/`. The [fixture guide](README.md) explains the format and regeneration workflow. Each case keeps the input, named variants, expected cells, and visual digests together. Run
-`just test -p codex-tui --lib ui_tree::visual_fixture_tests`.
+可视化 fixture 位于 `../../tests/fixtures/ui_tree/`。[fixture 指南](README.md)说明了格式和重新生成流程。每个用例将输入、具名变体、预期单元格和视觉摘要放在一起。运行 `just test -p codex-tui --lib ui_tree::visual_fixture_tests`。
 
-## Layout verification
+## 布局验证
 
-- Observe each renderer independently under equivalent authored constraints. Normalize physical input lengths only. Never feed terminal allocations, wraps or positions into React.
-- Use a flat list of facts keyed by numeric authored child path, local line (absent first), fixed kind order and source range or ordinal. Keep one allocation per item and a separate fact for each wrapped line. Order by identity, never screen position. Match source across wraps before comparing line and position.
-- Distinguish allocated space, content, clipping and visible paint. Check terminal placement and ownership against the final buffer and browser boxes against rendered DOM ranges before comparing platforms. Account for overlap, whole graphemes and overflow markers. Empty space alone cannot prove an allocation.
-- Inconsistent local evidence fails capture. Missing or ambiguous evidence is an explicit coverage limit. Record executed assertions and exact cross-platform differences independently of snapshot regeneration. A lost check requires review. Exercise allocation-only and paint-only mutations.
+- 在等效的编写约束下独立观察每个渲染器。只对物理输入长度做归一化。绝不要将终端的分配、换行或位置输入 React。
+- 使用扁平的事实列表，按数字形式的编写子路径、局部行（缺失者在前）、固定的类型顺序以及源范围或序号作为键。每个条目保留一个分配，每个换行后的行保留一个单独的事实。按标识排序，绝不按屏幕位置排序。先跨换行匹配源内容，再比较行和位置。
+- 区分已分配空间、内容、裁剪和可见绘制。在比较平台之前，先对照最终缓冲区检查终端的位置和归属，并对照已渲染的 DOM 范围检查浏览器盒子。需要考虑重叠、完整字素和溢出标记。仅凭空白区域无法证明存在分配。
+- 局部证据不一致会使捕获失败。缺失或有歧义的证据属于明确的覆盖限制。独立于快照重新生成，记录已执行的断言和确切的跨平台差异。丢失检查项需要审查。须覆盖仅分配和仅绘制的变异。

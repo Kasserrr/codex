@@ -1,17 +1,17 @@
 # codex-execpolicy
 
-## Overview
+## 概述
 
-- Policy engine and CLI built around `prefix_rule(pattern=[...], decision?, justification?, match?, not_match?)` plus `host_executable(name=..., paths=[...])`.
-- This release covers the prefix-rule subset of the execpolicy language plus host executable metadata; a richer language will follow.
-- Tokens are matched in order; any `pattern` element may be a list to denote alternatives. `decision` defaults to `allow`; valid values: `allow`, `prompt`, `forbidden`.
-- `justification` is an optional human-readable rationale for why a rule exists. It can be provided for any `decision` and may be surfaced in different contexts (for example, in approval prompts or rejection messages). When `decision = "forbidden"` is used, include a recommended alternative in the `justification`, when appropriate (e.g., ``"Use `jj` instead of `git`."``).
-- `match` / `not_match` supply example invocations that are validated at load time (think of them as unit tests); examples can be token arrays or strings (strings are tokenized with `shlex`).
-- The CLI always prints the JSON serialization of the evaluation result.
+- 围绕 `prefix_rule(pattern=[...], decision?, justification?, match?, not_match?)` 和 `host_executable(name=..., paths=[...])` 构建的策略引擎和 CLI。
+- 此版本涵盖 execpolicy 语言的前缀规则子集以及宿主可执行文件元数据；后续会推出更丰富的语言。
+- token 按顺序匹配；`pattern` 的任何元素都可以是列表，用来表示多个备选项。`decision` 默认为 `allow`；有效值：`allow`、`prompt`、`forbidden`。
+- `justification` 是可选的、供人阅读的规则存在理由。它可以用于任何 `decision`，并可能在不同场景中展示（例如在审批提示或拒绝消息中）。使用 `decision = "forbidden"` 时，请在适当情况下于 `justification` 中包含推荐的替代方案（例如 ``"Use `jj` instead of `git`."``）。
+- `match` / `not_match` 提供在加载时进行验证的调用示例（可以把它们看作单元测试）；示例可以是 token 数组或字符串（字符串使用 `shlex` 分词）。
+- CLI 始终打印评估结果的 JSON 序列化形式。
 
-## Policy shapes
+## 策略形式
 
-- Prefix rules use Starlark syntax:
+- 前缀规则使用 Starlark 语法：
 
 ```starlark
 prefix_rule(
@@ -23,8 +23,7 @@ prefix_rule(
 )
 ```
 
-- Host executable metadata can optionally constrain which absolute paths may
-  resolve through basename rules:
+- 宿主可执行文件元数据可以选择性地约束哪些绝对路径可以通过基本名规则解析：
 
 ```starlark
 host_executable(
@@ -36,22 +35,22 @@ host_executable(
 )
 ```
 
-- Matching semantics:
-  - execpolicy always tries exact first-token matches first.
-  - With host-executable resolution disabled, `/usr/bin/git status` only matches a rule whose first token is `/usr/bin/git`.
-  - With host-executable resolution enabled, if no exact rule matches, execpolicy may fall back from `/usr/bin/git` to basename rules for `git`.
-  - A `host_executable()` declaration restricts basename fallback to its listed absolute paths. Declarations apply to the command's basename and the matching rule's program name; if both have declarations, the path must appear in both lists.
-  - Without an applicable declaration, basename fallback is allowed.
+- 匹配语义：
+  - execpolicy 始终先尝试对第一个 token 进行精确匹配。
+  - 禁用宿主可执行文件解析时，`/usr/bin/git status` 只匹配第一个 token 为 `/usr/bin/git` 的规则。
+  - 启用宿主可执行文件解析时，如果没有精确匹配的规则，execpolicy 可以从 `/usr/bin/git` 回退到针对 `git` 的基本名规则。
+  - `host_executable()` 声明将基本名回退限制为其列出的绝对路径。声明适用于命令的基本名和匹配规则的程序名；如果两者都有声明，则该路径必须同时出现在两个列表中。
+  - 如果没有适用的声明，则允许基本名回退。
 
 ## CLI
 
-- From the Codex CLI, run `codex execpolicy check` subcommand with one or more policy files (for example `src/default.rules`) to check a command:
+- 在 Codex CLI 中，运行 `codex execpolicy check` 子命令并传入一个或多个策略文件（例如 `src/default.rules`）来检查命令：
 
 ```bash
 codex execpolicy check --rules path/to/policy.rules git status
 ```
 
-- To opt into basename fallback for absolute program paths, pass `--resolve-host-executables`:
+- 要为绝对程序路径启用基本名回退，请传入 `--resolve-host-executables`：
 
 ```bash
 codex execpolicy check \
@@ -60,18 +59,18 @@ codex execpolicy check \
   /usr/bin/git status
 ```
 
-- Pass multiple `--rules` flags to merge rules, evaluated in the order provided, and use `--pretty` for formatted JSON.
-- You can also run the standalone dev binary directly during development:
+- 传入多个 `--rules` 标志可以合并规则，规则按提供的顺序评估；使用 `--pretty` 可输出格式化的 JSON。
+- 开发期间，你也可以直接运行独立的开发二进制文件：
 
 ```bash
 cargo run -p codex-execpolicy -- check --rules path/to/policy.rules git status
 ```
 
-- Example outcomes:
-  - Match: `{"matchedRules":[{...}],"decision":"allow"}`
-  - No match: `{"matchedRules":[]}`
+- 结果示例：
+  - 匹配：`{"matchedRules":[{...}],"decision":"allow"}`
+  - 不匹配：`{"matchedRules":[]}`
 
-## Response shape
+## 响应结构
 
 ```json
 {
@@ -89,11 +88,11 @@ cargo run -p codex-execpolicy -- check --rules path/to/policy.rules git status
 }
 ```
 
-- When no rules match, `matchedRules` is an empty array and `decision` is omitted.
-- `matchedRules` lists every rule whose prefix matched the command; `matchedPrefix` is the exact prefix that matched.
-- `resolvedProgram` is omitted unless an absolute executable path matched via basename fallback.
-- The effective `decision` is the strictest severity across all matches (`forbidden` > `prompt` > `allow`).
+- 没有规则匹配时，`matchedRules` 为空数组，并省略 `decision`。
+- `matchedRules` 列出前缀与命令匹配的每条规则；`matchedPrefix` 是匹配到的确切前缀。
+- 除非绝对可执行文件路径是通过基本名回退匹配的，否则省略 `resolvedProgram`。
+- 最终生效的 `decision` 是所有匹配中最严格的级别（`forbidden` > `prompt` > `allow`）。
 
-Note: `execpolicy` commands are still in preview. The API may have breaking changes in the future.
+注意：`execpolicy` 命令仍处于预览阶段。该 API 将来可能会有破坏性变更。
 
-Set `canonical_matching=True` on a `prefix_rule` to use Unicode canonical caseless matching for every token in the prefix, including alternatives. For example, `["bash", "run"]` matches `bAſh RUN`, and a rule containing `café` also matches `CAFE` followed by a combining acute accent. This compares the supplied tokens without resolving the executable on the filesystem. Prefix rules match case exactly by default.
+在 `prefix_rule` 上设置 `canonical_matching=True`，即可对前缀中的每个 token（包括备选项）使用 Unicode 规范化无大小写匹配。例如，`["bash", "run"]` 匹配 `bAſh RUN`，而包含 `café` 的规则也匹配后跟组合锐音符的 `CAFE`。这种方式比较所提供的 token，不会在文件系统上解析可执行文件。前缀规则默认精确匹配大小写。

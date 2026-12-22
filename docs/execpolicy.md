@@ -1,3 +1,3 @@
-# Execution policy
+# 执行策略
 
-For an overview of execution policy rules, see [this documentation](https://developers.openai.com/codex/exec-policy).
+执行策略规则的概览请参阅[此文档](https://developers.openai.com/codex/exec-policy)。

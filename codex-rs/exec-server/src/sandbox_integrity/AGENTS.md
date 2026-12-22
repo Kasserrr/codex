@@ -1,48 +1,21 @@
-# Sandbox integrity: scope and review contract
+# 沙箱完整性：范围与审查契约
 
-Runtime integrity checks are paused at the shared runner entry point. Do not
-perform dependency discovery, policy preparation, checks, or telemetry during
-command execution. The checker implementation and isolated tests remain for now;
-the command-launch failure/timeout integration test is ignored while paused.
+运行时完整性检查已在共享 runner 入口点暂停。不要在命令执行期间执行依赖发现、策略准备、检查或遥测。检查器实现和隔离测试暂时保留；暂停期间，命令启动失败/超时的集成测试会被忽略。
 
-When enabled, these checks emit telemetry only. Findings and preparation errors must
-not change sandbox construction, permissions, approvals, or command execution.
-Supported backends are Seatbelt, bubblewrap, and MXC; legacy Windows is out of scope.
+启用后，这些检查只发出遥测。检查发现和准备错误不得改变沙箱构建、权限、审批或命令执行。支持的后端为 Seatbelt、bubblewrap 和 MXC；旧版 Windows 不在范围内。
 
-## Responsibilities
+## 职责
 
-- Backends supply complete dependency inventories and interpret the request's
-  original filesystem policy: resolve command temp directories and MXC volumes,
-  and reuse the backend's deny-glob expansion where enforcement expands globs.
-- The runner prepares dependency facts and invokes each checker per dependency.
-  Checkers remain independent of inventories and telemetry.
-  Blocking work runs on the blocking pool with a five-second caller timeout.
-  Timeouts use the existing check metric (`dependency=preparation`, `outcome=error`,
-  `error_kind=timeout`). Late results are discarded; cancelling the blocking task
-  or its scanner subprocess is deferred.
-- Telemetry derives bounded tags from the policy, dependency facts, and checker
-  results. Never emit paths, environment values, or error text.
-  A missing metrics client disables emission, never the checks themselves.
-  Use the process-global metrics client; separately injected clients in programs
-  embedding Codex are outside this phase's scope.
+- 后端提供完整的依赖清单，并解释请求的原始文件系统策略：解析命令的临时目录和 MXC 卷；在强制执行会展开 glob 的地方，复用后端的拒绝 glob 展开逻辑。
+- runner 准备依赖事实，并针对每个依赖调用各检查器。检查器保持独立于清单和遥测。阻塞性工作在阻塞线程池上运行，调用方超时为五秒。超时使用现有的检查指标（`dependency=preparation`、`outcome=error`、`error_kind=timeout`）。迟到的结果会被丢弃；取消阻塞任务或其扫描器子进程的工作留待以后处理。
+- 遥测从策略、依赖事实和检查器结果中推导出有界的标签。绝不发出路径、环境变量值或错误文本。缺少指标客户端时只会禁用发送，绝不会禁用检查本身。使用进程全局的指标客户端；嵌入 Codex 的程序中单独注入的客户端不在本阶段范围内。
 
-## Deliberate approximation
+## 有意的近似
 
-Honor the basic read/write/deny rules. Do not reconstruct native enforcement or
-audit OS ACLs. Additional backend protections can produce false positives;
-additional write grants (such as Seatbelt scratch access) can produce false
-negatives. Backend glob/symlink nuances and writable hard-link aliases are not
-fully modeled. The separate glob scan can differ from enforcement's snapshot.
-Metrics describe observed checker outcomes, not accuracy or missed violations.
+遵循基本的读/写/拒绝规则。不要重建原生强制机制，也不要审计操作系统 ACL。额外的后端保护可能产生误报；额外的写入授权（例如 Seatbelt 临时空间访问）可能产生漏报。后端的 glob/符号链接细微差异以及可写的硬链接别名并未完全建模。单独进行的 glob 扫描可能与强制执行时的快照不同。指标描述的是观察到的检查器结果，而不是准确率或漏掉的违规。
 
-These are accepted limitations of this phase, not requests to duplicate backend
-implementations. Review against this scope. Regressions in explicit policy
-handling, executor context, or reporting remain actionable; this is not a blanket
-exemption for false positives or false negatives.
+这些是本阶段已接受的限制，并非要求重复实现后端。请对照此范围进行审查。显式策略处理、执行器上下文或报告方面的回归仍需处理；这并非对误报或漏报的一揽子豁免。
 
-## Eligibility
+## 适用条件
 
-Skip `SandboxOverride::EscalatedSandboxWithRestrictions` before preparation or
-telemetry: these approved escalations retain only deny-read restrictions.
-An ordinary configured `:root = write` policy with denials is still checked.
-Do not infer approval from policy shape.
+在准备或遥测之前跳过 `SandboxOverride::EscalatedSandboxWithRestrictions`：这些已获批准的提权只保留拒绝读取的限制。带有拒绝项的普通 `:root = write` 配置策略仍会被检查。不要从策略形态推断审批状态。

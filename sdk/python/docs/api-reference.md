@@ -1,11 +1,11 @@
-# OpenAI Codex Python SDK - API Reference
+# OpenAI Codex Python SDK - API 参考
 
-Public surface of `openai_codex` for Codex workflows.
+`openai_codex` 面向 Codex 工作流的公共接口。
 
-Turn streams are routed by turn ID so one client can consume multiple active turns concurrently.
-Thread starts default to `ApprovalMode.auto_review`; turn starts accept an optional `approval_mode` override.
+回合流按回合 ID 路由，因此一个客户端可以并发消费多个活跃回合。
+启动线程时默认使用 `ApprovalMode.auto_review`；启动回合时可接受可选的 `approval_mode` 覆盖值。
 
-## Package Entry
+## 包入口
 
 ```python
 from openai_codex import (
@@ -48,17 +48,17 @@ from openai_codex.types import (
 )
 ```
 
-- Version: `openai_codex.__version__`
-- Requires Python >= 3.10
-- Public Codex protocol value and event types live in `openai_codex.types`
+- 版本：`openai_codex.__version__`
+- 需要 Python >= 3.10
+- 公共的 Codex 协议值类型和事件类型位于 `openai_codex.types`
 
-## Codex (sync)
+## Codex（同步）
 
 ```python
 Codex(config: CodexConfig | None = None)
 ```
 
-Properties/methods:
+属性/方法：
 
 - `metadata -> InitializeResponse`
 - `close() -> None`
@@ -75,58 +75,41 @@ Properties/methods:
 - `thread_unarchive(thread_id: str) -> Thread`
 - `models(*, include_hidden: bool = False) -> ModelListResponse`
 
-Context manager:
+上下文管理器：
 
 ```python
 with Codex() as codex:
     ...
 ```
 
-`thread_resume(...)` and `thread_fork(...)` accept `include_turns` to control
-whether the server loads turn history into its response. `False` skips that
-work; `True` requests it. Omitting the option, or passing `None`, preserves the
-server's default behavior. This does not remove history from the model's
-context. Both methods return a thread handle; use `thread.read(include_turns=True)`
-to retrieve its history.
+`thread_resume(...)` 和 `thread_fork(...)` 接受 `include_turns`，用于控制服务器是否将回合历史加载到其响应中。`False` 会跳过这项工作；`True` 则会请求加载。省略该选项或传入 `None` 会保留服务器的默认行为。这不会从模型的上下文中移除历史记录。两个方法都返回线程句柄；使用 `thread.read(include_turns=True)` 可获取其历史记录。
 
-### Deprecated personality selection
+<a id="deprecated-personality-selection"></a>
 
-`thread_start(...)`, `thread_resume(...)`, and the thread's `run(...)` and
-`turn(...)` still accept `personality` for compatibility. The current app-server
-accepts `Personality.friendly` and `Personality.pragmatic`, but they no longer
-select a style; model instructions define the tone.
+### 已弃用的 personality 选择
 
-Python `None` or omitting the option leaves it unset. Explicit `Personality.none`
-(wire value `"none"`) strips the literal `# Personality` section the next time
-Codex prepares instructions from the model catalog, such as when starting a
-thread or switching models. It does not change explicitly supplied base
-instructions or rewrite an existing thread's instructions when resuming or
-starting a turn. Either legacy value can replace a previous `Personality.none`
-setting for future model instructions. The old `features.personality` flag is
-ignored.
+`thread_start(...)`、`thread_resume(...)` 以及线程的 `run(...)` 和 `turn(...)` 为了兼容性仍接受 `personality`。当前的 app-server 接受 `Personality.friendly` 和 `Personality.pragmatic`，但它们不再选择风格；语气由模型指令定义。
 
-Models returned by `models(...)` still expose `supports_personality` for
-compatibility. This field is deprecated and always `False` on the current
-app-server; it describes selectable personality, not the separate
-`Personality.none` opt-out.
+使用 Python 的 `None` 或省略该选项会使其保持未设置状态。显式的 `Personality.none`（线上传输值为 `"none"`）会在 Codex 下一次根据模型目录准备指令时（例如启动线程或切换模型时）移除字面的 `# Personality` 小节。它不会更改显式提供的基础指令，也不会在恢复线程或启动回合时改写现有线程的指令。这两个旧值中的任意一个都可以替换先前的 `Personality.none` 设置，并作用于之后的模型指令。旧的 `features.personality` 标志会被忽略。
 
-## AsyncCodex (async parity)
+`models(...)` 返回的模型为了兼容性仍会暴露 `supports_personality`。该字段已弃用，在当前的 app-server 上始终为 `False`；它描述的是可选择的 personality，而不是单独的 `Personality.none` 停用选项。
+
+## AsyncCodex（异步对应版本）
 
 ```python
 AsyncCodex(config: CodexConfig | None = None)
 ```
 
-Preferred usage:
+推荐用法：
 
 ```python
 async with AsyncCodex() as codex:
     ...
 ```
 
-`AsyncCodex` initializes lazily. Context entry is the standard path because it
-ensures startup and shutdown are paired explicitly.
+`AsyncCodex` 采用惰性初始化。进入上下文是标准方式，因为它能确保启动和关闭明确配对。
 
-Properties/methods:
+属性/方法：
 
 - `metadata -> InitializeResponse`
 - `close() -> Awaitable[None]`
@@ -143,17 +126,16 @@ Properties/methods:
 - `thread_unarchive(thread_id: str) -> Awaitable[AsyncThread]`
 - `models(*, include_hidden: bool = False) -> Awaitable[ModelListResponse]`
 
-The [deprecated personality selection](#deprecated-personality-selection)
-notes also apply to the async methods and model results.
+[已弃用的 personality 选择](#deprecated-personality-selection)中的说明同样适用于异步方法和模型结果。
 
-Async context manager:
+异步上下文管理器：
 
 ```python
 async with AsyncCodex() as codex:
     ...
 ```
 
-## Login handles
+## 登录句柄
 
 ### ChatgptLoginHandle / AsyncChatgptLoginHandle
 
@@ -162,7 +144,7 @@ async with AsyncCodex() as codex:
 - `wait() -> AccountLoginCompletedNotification`
 - `cancel() -> CancelLoginAccountResponse`
 
-Async handle methods return awaitables.
+异步句柄的方法返回 awaitable。
 
 ### DeviceCodeLoginHandle / AsyncDeviceCodeLoginHandle
 
@@ -172,14 +154,13 @@ Async handle methods return awaitables.
 - `wait() -> AccountLoginCompletedNotification`
 - `cancel() -> CancelLoginAccountResponse`
 
-Async handle methods return awaitables.
+异步句柄的方法返回 awaitable。
 
-`wait()` consumes only the completion notification for its matching login
-attempt. API-key login completes synchronously and does not return a handle.
+`wait()` 只消费与其对应的登录尝试相匹配的完成通知。API 密钥登录是同步完成的，不返回句柄。
 
 ## Thread / AsyncThread
 
-`Thread` and `AsyncThread` share the same shape and intent.
+`Thread` 和 `AsyncThread` 具有相同的结构和用途。
 
 ### Thread
 
@@ -197,9 +178,7 @@ attempt. API-key login completes synchronously and does not return a handle.
 - `set_name(name: str) -> Awaitable[ThreadSetNameResponse]`
 - `compact() -> Awaitable[ThreadCompactStartResponse]`
 
-`run(...)` is the common-case convenience path. It accepts the same input and
-options as `turn(...)`, consumes notifications until completion, and returns a
-small result object with:
+`run(...)` 是适用于常见情形的便捷方式。它接受与 `turn(...)` 相同的输入和选项，持续消费通知直至完成，并返回一个小型结果对象，其中包含：
 
 - `id: str`
 - `status: TurnStatus`
@@ -211,34 +190,26 @@ small result object with:
 - `items: list[ThreadItem]`
 - `usage: ThreadTokenUsage | None`
 
-`final_response` is `None` when the turn finishes without a final-answer or
-phase-less assistant message item.
+如果回合结束时没有最终答案或不带阶段（phase）的助手消息条目，则 `final_response` 为 `None`。
 
-Use `turn(...)` when you need low-level turn control (`stream()`, `steer()`,
-`interrupt()`) before collecting the turn result.
+如果需要在收集回合结果之前进行底层回合控制（`stream()`、`steer()`、`interrupt()`），请使用 `turn(...)`。
 
-### Turn options
+### 回合选项
 
-These options have the same behavior on sync and async `run(...)` and `turn(...)`:
+以下选项在同步和异步的 `run(...)` 与 `turn(...)` 上行为相同：
 
-| Option                                    | Behavior                                                                                                                                                                                                     |
-| ----------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `personality: Personality \| None = None` | `Personality.friendly` and `Personality.pragmatic` are deprecated and no longer select a style. See [deprecated personality selection](#deprecated-personality-selection).                                   |
-| `service_tier: str \| None = None`        | Sets the thread's service tier for this and subsequent turns.                                                                                                                                                |
-| `turn_service_tier: str \| None = None`   | Overrides the tier for a newly started turn only. `None` inherits the thread setting; `"default"` selects standard speed. Does not change the thread default and is ignored when input joins an active turn. |
-| `source: str \| None = None`              | Labels the caller that initiated a new turn, such as `"review_ui"`. This is metadata; it does not schedule work or grant authority. Ignored when input joins an active turn.                                 |
+| 选项                                      | 行为                                                                                                                                           |
+| ----------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
+| `personality: Personality \| None = None` | `Personality.friendly` 和 `Personality.pragmatic` 已弃用，不再选择风格。请参阅[已弃用的 personality 选择](#deprecated-personality-selection)。 |
+| `service_tier: str \| None = None`        | 为当前回合及后续回合设置线程的服务层级。                                                                                                       |
+| `turn_service_tier: str \| None = None`   | 仅为新启动的回合覆盖服务层级。`None` 继承线程设置；`"default"` 选择标准速度。不会更改线程默认值；当输入加入活跃回合时会被忽略。                |
+| `source: str \| None = None`              | 标记发起新回合的调用方，例如 `"review_ui"`。这是元数据；它不会调度工作，也不会授予权限。当输入加入活跃回合时会被忽略。                         |
 
-`ExternalMessage`, `turn_service_tier`, `source`, and explicit `include_turns`
-on resume/fork require Codex CLI 0.151.0 or newer. The SDK raises `CodexError`
-before sending these options to an older runtime, which would otherwise ignore
-them. Published SDK releases install a matching runtime automatically; when
-using `CodexConfig.codex_bin`, choose a compatible executable. Unversioned local
-builds are checked lazily against their experimental schema before these options
-are sent. A custom `launch_args_override` must report a supported version.
+`ExternalMessage`、`turn_service_tier`、`source` 以及在恢复/分叉时显式使用 `include_turns` 需要 Codex CLI 0.151.0 或更高版本。旧版运行时会忽略这些选项，因此 SDK 会在向其发送这些选项之前抛出 `CodexError`。已发布的 SDK 版本会自动安装匹配的运行时；使用 `CodexConfig.codex_bin` 时，请选择兼容的可执行文件。对于没有版本号的本地构建，会在发送这些选项之前，对照其实验性 schema 进行惰性检查。自定义的 `launch_args_override` 必须报告受支持的版本。
 
-## Sandbox
+## 沙箱
 
-Use `sandbox=` consistently on thread lifecycle methods and turns:
+在线程生命周期方法和回合上统一使用 `sandbox=`：
 
 ```python
 from openai_codex import Codex, Sandbox
@@ -248,19 +219,18 @@ with Codex() as codex:
     result = thread.run("Review the diff only.", sandbox=Sandbox.read_only)
 ```
 
-Presets:
+预设：
 
-- `Sandbox.read_only`: read files without allowing writes.
-- `Sandbox.workspace_write`: the normal default for projects with a recorded trust decision; read files and write inside the workspace and configured writable roots.
-- `Sandbox.full_access`: run without filesystem access restrictions.
+- `Sandbox.read_only`：读取文件，但不允许写入。
+- `Sandbox.workspace_write`：对于已记录信任决定的项目，这是通常的默认值；可读取文件，并在工作区和已配置的可写根目录内写入。
+- `Sandbox.full_access`：在没有文件系统访问限制的情况下运行。
 
-When `sandbox=` is omitted, Codex uses its configured default. A sandbox
-passed to `run(...)` or `turn(...)` applies to that turn and subsequent turns.
+省略 `sandbox=` 时，Codex 使用其配置的默认值。传给 `run(...)` 或 `turn(...)` 的沙箱会应用于该回合及后续回合。
 
 ## TurnHandle / AsyncTurnHandle
 
-A `thread.turn(...)` handle receives events from when the call sends its request.
-Other handles start when they join; use `thread.read(include_turns=True)` for earlier history.
+`thread.turn(...)` 句柄从该调用发送请求时开始接收事件。
+其他句柄从加入时开始接收；如需更早的历史记录，请使用 `thread.read(include_turns=True)`。
 
 ### TurnHandle
 
@@ -269,10 +239,10 @@ Other handles start when they join; use `thread.read(include_turns=True)` for ea
 - `stream() -> Iterator[Notification]`
 - `run() -> TurnResult`
 
-Behavior notes:
+行为说明：
 
-- `stream()` and `run()` consume only notifications for their own turn ID
-- one `Codex` instance can stream multiple active turns concurrently
+- `stream()` 和 `run()` 只消费其自身回合 ID 的通知
+- 一个 `Codex` 实例可以并发流式处理多个活跃回合
 
 ### AsyncTurnHandle
 
@@ -281,12 +251,12 @@ Behavior notes:
 - `stream() -> AsyncIterator[Notification]`
 - `run() -> Awaitable[TurnResult]`
 
-Behavior notes:
+行为说明：
 
-- `stream()` and `run()` consume only notifications for their own turn ID
-- one `AsyncCodex` instance can stream multiple active turns concurrently
+- `stream()` 和 `run()` 只消费其自身回合 ID 的通知
+- 一个 `AsyncCodex` 实例可以并发流式处理多个活跃回合
 
-## Inputs
+## 输入
 
 ```python
 @dataclass class TextInput: text: str
@@ -300,19 +270,13 @@ Input = list[InputItem] | InputItem
 RunInput = Input | str | ExternalMessage
 ```
 
-Use `ImageInput` with a base64-encoded `data:image/...` URL. HTTP and HTTPS image URLs are
-deprecated; download remote images and pass their local paths with `LocalImageInput` instead.
+使用 `ImageInput` 时，请传入 base64 编码的 `data:image/...` URL。HTTP 和 HTTPS 图片 URL 已弃用；请改为下载远程图片，并通过 `LocalImageInput` 传入其本地路径。
 
-Use a plain `str` as shorthand for `TextInput(...)` anywhere a turn input is accepted:
-`thread.run("...")`, `thread.turn("...")`, and `turn.steer("...")`.
+在任何接受回合输入的地方，都可以使用普通的 `str` 作为 `TextInput(...)` 的简写：`thread.run("...")`、`thread.turn("...")` 和 `turn.steer("...")`。
 
 ### ExternalMessage
 
-`ExternalMessage` supplies **untrusted content** from another agent, tool, or
-application. Content reaches the model with tool-level authority, below user
-and developer instructions. It does not establish user authorization or
-approval. Keep the thread's sandbox and approval policies appropriate for the
-work the user has authorized.
+`ExternalMessage` 提供来自其他智能体、工具或应用程序的**不受信任的内容**。这些内容以工具级权限到达模型，低于用户指令和开发者指令。它不构成用户授权或审批。请使线程的沙箱和审批策略与用户已授权的工作相适应。
 
 ```python
 from openai_codex import ExternalMessage
@@ -325,42 +289,29 @@ message = ExternalMessage(
 result = thread.run(message)
 ```
 
-| Field                           | Meaning                                                                                                                                                                  |
-| ------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `tool_name: str`                | Required, nonempty name of the tool or application delivering the message.                                                                                               |
-| `content`                       | Required text, or a sequence of structured content dictionaries or generated `FunctionCallOutputContentItem` models. Structured image content requires inline data URLs. |
-| `namespace: str \| None = None` | Optional namespace for the tool name.                                                                                                                                    |
+| 字段                            | 含义                                                                                                                                     |
+| ------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
+| `tool_name: str`                | 必填，投递该消息的工具或应用程序的名称，不能为空。                                                                                       |
+| `content`                       | 必填，可以是文本，也可以是由结构化内容字典或生成的 `FunctionCallOutputContentItem` 模型组成的序列。结构化图片内容要求使用内联 data URL。 |
+| `namespace: str \| None = None` | 可选，工具名称的命名空间。                                                                                                               |
 
-Pass one `ExternalMessage` as the complete input to `run(...)` or `turn(...)`.
-It starts a turn when the thread is idle or joins an active regular turn. It
-appears in saved history and item notifications as a `functionCallOutput`
-item, retaining tool authority. No preceding tool call or call ID is required.
-Tool names and namespaces identify the source; they are not proof of its
-identity or permission to act.
+将单个 `ExternalMessage` 作为完整输入传给 `run(...)` 或 `turn(...)`。线程空闲时，它会启动一个回合；否则会加入活跃的常规回合。它在已保存的历史记录和条目通知中显示为 `functionCallOutput` 条目，并保留工具级权限。不需要先前的工具调用或调用 ID。工具名称和命名空间用于标识来源；它们不能证明来源的身份，也不代表拥有执行操作的许可。
 
-When a message joins an active turn, both handles can stream or collect the
-result independently. A joining handle receives previously completed items and
-the latest usage, followed by live notifications. Consumed transient events such
-as token deltas are discarded. Both handles collect the complete result, and
-closing one stream leaves the other active.
+当消息加入活跃回合时，两个句柄都可以独立地流式接收或收集结果。加入的句柄会先收到先前已完成的条目和最新用量，随后收到实时通知。已被消费的瞬时事件（例如 token 增量）会被丢弃。两个句柄都会收集完整结果，关闭其中一个流时，另一个仍保持活跃。
 
-The async calls use the same object:
+异步调用使用相同的对象：
 
 ```python
 result = await async_thread.run(message)
 ```
 
-Use `await async_thread.turn(message)` to collect a handle for streaming and
-interruption. An `ExternalMessage` cannot be mixed into a user-input list.
-`TurnHandle.steer(...)` accepts user input; deliver an external message to an
-active turn through `thread.turn(message)`.
+使用 `await async_thread.turn(message)` 可获取用于流式处理和中断的句柄。`ExternalMessage` 不能混入用户输入列表。`TurnHandle.steer(...)` 接受用户输入；要向活跃回合投递外部消息，请使用 `thread.turn(message)`。
 
-See the [external message examples](../examples/16_external_message) for a user
-request followed by an external notification.
+有关先发出用户请求、随后收到外部通知的示例，请参阅[外部消息示例](../examples/16_external_message)。
 
-## Public Types
+## 公共类型
 
-The SDK wrappers return and accept public Codex protocol models wherever possible:
+SDK 包装器尽可能返回和接受公共的 Codex 协议模型：
 
 ```python
 from openai_codex.types import (
@@ -375,24 +326,13 @@ from openai_codex.types import (
 )
 ```
 
-### Notifications and generated models
+### 通知和生成的模型
 
-Known notifications have typed `Notification.payload` values, including
-authentication recovery, thread queue/project changes, thread reversion, and
-realtime item updates. The `Notification.payload` type covers every registered
-event. Unknown methods and payloads that fail validation still produce
-`UnknownNotification`, with the raw data in
-`.params`. When an event gains a typed payload, read its named fields instead
-of `.params`.
+已知通知具有带类型的 `Notification.payload` 值，包括身份验证恢复、线程队列/项目变更、线程回退以及实时条目更新。`Notification.payload` 类型涵盖所有已注册的事件。未知方法和未通过验证的载荷仍会产生 `UnknownNotification`，原始数据位于 `.params` 中。当某个事件获得带类型的载荷后，请读取其具名字段，而不是 `.params`。
 
-Returned models include the current CLI's thread metadata, richer turn errors,
-and `functionCallOutput` history items. Code that imports generated
-`HookMetadata` directly must access the handler through `.root`, inspect its
-`handler_type`, and then read the fields for that handler. For example, only a
-`"command"` handler has a `command` field. This reflects the app-server's
-separate command, MCP tool, prompt, and agent hook variants.
+返回的模型包括当前 CLI 的线程元数据、更丰富的回合错误以及 `functionCallOutput` 历史条目。直接导入生成的 `HookMetadata` 的代码必须通过 `.root` 访问处理程序，检查其 `handler_type`，然后读取该处理程序对应的字段。例如，只有 `"command"` 处理程序才有 `command` 字段。这反映了 app-server 中相互独立的命令、MCP 工具、提示词和智能体 hook 变体。
 
-## Retry + errors
+## 重试与错误
 
 ```python
 from openai_codex import (
@@ -405,10 +345,10 @@ from openai_codex import (
 )
 ```
 
-- `retry_on_overload(...)` retries transient overload errors with exponential backoff + jitter.
-- `is_retryable_error(exc)` checks if an exception is transient/overload-like.
+- `retry_on_overload(...)` 使用指数退避 + 抖动重试瞬时过载错误。
+- `is_retryable_error(exc)` 检查异常是否为瞬时/类似过载的错误。
 
-## Example
+## 示例
 
 ```python
 from openai_codex import Codex

@@ -1,31 +1,31 @@
-<p align="center"><strong>Codex CLI</strong> is a coding agent from OpenAI that runs locally on your computer.
+<p align="center"><strong>Codex CLI</strong> 是 OpenAI 推出的编码智能体，在你的计算机本地运行。
 <p align="center">
-  <img src="https://github.com/openai/codex/blob/main/.github/codex-cli-splash.png" alt="Codex CLI splash" width="80%" />
+  <img src="https://github.com/openai/codex/blob/main/.github/codex-cli-splash.png" alt="Codex CLI 启动画面" width="80%" />
 </p>
 </br>
-If you want Codex in your code editor (VS Code, Cursor, Windsurf), <a href="https://developers.openai.com/codex/ide">install in your IDE.</a>
-</br>If you want the desktop app experience, run <code>codex app</code> or visit <a href="https://chatgpt.com/codex?app-landing-page=true">the Codex App page</a>.
-</br>If you are looking for the <em>cloud-based agent</em> from OpenAI, <strong>Codex Web</strong>, go to <a href="https://chatgpt.com/codex">chatgpt.com/codex</a>.</p>
+如果你想在代码编辑器（VS Code、Cursor、Windsurf）中使用 Codex，请<a href="https://developers.openai.com/codex/ide">在 IDE 中安装。</a>
+</br>如果你想使用桌面应用，请运行 <code>codex app</code> 或访问 <a href="https://chatgpt.com/codex?app-landing-page=true">Codex App 页面</a>。
+</br>如果你在找 OpenAI 的<em>云端智能体</em> <strong>Codex Web</strong>，请前往 <a href="https://chatgpt.com/codex">chatgpt.com/codex</a>。</p>
 
 ---
 
-## Quickstart
+## 快速开始
 
-### Installing and running Codex CLI
+### 安装并运行 Codex CLI
 
-Run the following on Mac or Linux to install Codex CLI:
+在 Mac 或 Linux 上运行以下命令安装 Codex CLI：
 
 ```shell
 curl -fsSL https://chatgpt.com/codex/install.sh | sh
 ```
 
-Run the following on Windows to install Codex CLI:
+在 Windows 上运行以下命令安装 Codex CLI：
 
 ```shell
 powershell -ExecutionPolicy ByPass -c "irm https://chatgpt.com/codex/install.ps1 | iex"
 ```
 
-The standalone installers download from `https://releases.openai.com/codex` by default and fall back to GitHub Releases if a metadata or asset download is unavailable. To force GitHub Releases, set `CODEX_INSTALLER_USE_RELEASES_OPENAI_COM` to `false` (`0` and `no` are also accepted):
+独立安装程序默认从 `https://releases.openai.com/codex` 下载；如果元数据或资源文件无法下载，则回退到 GitHub Releases。要强制使用 GitHub Releases，请将 `CODEX_INSTALLER_USE_RELEASES_OPENAI_COM` 设置为 `false`（也接受 `0` 和 `no`）：
 
 ```shell
 curl -fsSL https://chatgpt.com/codex/install.sh | CODEX_INSTALLER_USE_RELEASES_OPENAI_COM=false sh
@@ -35,7 +35,7 @@ curl -fsSL https://chatgpt.com/codex/install.sh | CODEX_INSTALLER_USE_RELEASES_O
 $env:CODEX_INSTALLER_USE_RELEASES_OPENAI_COM='false'; irm https://chatgpt.com/codex/install.ps1 | iex
 ```
 
-Codex CLI can also be installed via the following package managers:
+Codex CLI 也可以通过以下包管理器安装：
 
 ```shell
 # Install using npm
@@ -47,35 +47,35 @@ npm install -g @openai/codex
 brew install --cask codex
 ```
 
-Then simply run `codex` to get started.
+然后只需运行 `codex` 即可开始使用。
 
 <details>
-<summary>You can also go to the <a href="https://github.com/openai/codex/releases/latest">latest GitHub Release</a> and download the appropriate binary for your platform.</summary>
+<summary>你也可以前往<a href="https://github.com/openai/codex/releases/latest">最新的 GitHub Release</a>，下载适合你平台的二进制文件。</summary>
 
-Each GitHub Release contains many executables, but in practice, you likely want one of these:
+每个 GitHub Release 都包含许多可执行文件，但实际上你需要的很可能是以下之一：
 
 - macOS
-  - Apple Silicon/arm64: `codex-aarch64-apple-darwin.tar.gz`
-  - x86_64 (older Mac hardware): `codex-x86_64-apple-darwin.tar.gz`
+  - Apple Silicon/arm64：`codex-aarch64-apple-darwin.tar.gz`
+  - x86_64（较旧的 Mac 硬件）：`codex-x86_64-apple-darwin.tar.gz`
 - Linux
-  - x86_64: `codex-x86_64-unknown-linux-musl.tar.gz`
-  - arm64: `codex-aarch64-unknown-linux-musl.tar.gz`
+  - x86_64：`codex-x86_64-unknown-linux-musl.tar.gz`
+  - arm64：`codex-aarch64-unknown-linux-musl.tar.gz`
 
-Each archive contains a single entry with the platform baked into the name (e.g., `codex-x86_64-unknown-linux-musl`), so you likely want to rename it to `codex` after extracting it.
+每个归档只包含一个条目，其名称中带有平台信息（例如 `codex-x86_64-unknown-linux-musl`），因此解压后你可能需要将其重命名为 `codex`。
 
 </details>
 
-### Using Codex with your ChatGPT plan
+### 通过 ChatGPT 套餐使用 Codex
 
-Run `codex` and select **Sign in with ChatGPT**. We recommend signing into your ChatGPT account to use Codex as part of your Plus, Pro, Business, Edu, or Enterprise plan. [Learn more about what's included in your ChatGPT plan](https://help.openai.com/en/articles/11369540-codex-in-chatgpt).
+运行 `codex` 并选择 **Sign in with ChatGPT**。我们建议登录你的 ChatGPT 账户，将 Codex 作为 Plus、Pro、Business、Edu 或 Enterprise 套餐的一部分使用。[进一步了解你的 ChatGPT 套餐包含哪些内容](https://help.openai.com/en/articles/11369540-codex-in-chatgpt)。
 
-You can also use Codex with an API key, but this requires [additional setup](https://developers.openai.com/codex/auth#sign-in-with-an-api-key).
+你也可以使用 API 密钥来使用 Codex，但这需要[额外设置](https://developers.openai.com/codex/auth#sign-in-with-an-api-key)。
 
-## Docs
+## 文档
 
-- [**Codex Documentation**](https://developers.openai.com/codex)
-- [**Contributing**](./docs/contributing.md)
-- [**Installing & building**](./docs/install.md)
-- [**Open source fund**](./docs/open-source-fund.md)
+- [**Codex 文档**](https://developers.openai.com/codex)
+- [**贡献指南**](./docs/contributing.md)
+- [**安装与构建**](./docs/install.md)
+- [**开源基金**](./docs/open-source-fund.md)
 
-This repository is licensed under the [Apache-2.0 License](LICENSE).
+本仓库采用 [Apache-2.0 许可证](LICENSE)授权。

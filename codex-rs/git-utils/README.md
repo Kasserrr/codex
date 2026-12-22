@@ -1,12 +1,6 @@
 # codex-git-utils
 
-Helpers for interacting with git, including patch application. The crate also
-exposes a lightweight baseline API for internal directories that use git only
-as a resettable diff mechanism: `ensure_git_baseline_repository` preserves a
-usable `root/.git` baseline or creates one when it is missing or unusable,
-`reset_git_repository` replaces `root/.git` with a fresh one-commit baseline,
-and `diff_since_latest_init` returns structured file changes plus a unified
-diff from that baseline to the current directory contents.
+用于与 git 交互的辅助工具，包括应用补丁。该 crate 还提供了一组轻量的基线 API，面向仅把 git 当作可重置 diff 机制的内部目录：`ensure_git_baseline_repository` 会保留可用的 `root/.git` 基线，在基线缺失或不可用时则新建一个；`reset_git_repository` 会用一个全新的单提交基线替换 `root/.git`；`diff_since_latest_init` 返回从该基线到当前目录内容的结构化文件变更以及统一格式（unified）diff。
 
 ```rust,no_run
 use std::path::Path;

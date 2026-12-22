@@ -1,16 +1,16 @@
-Everything becomes a good contributor design, which contributors do we need?
+一切都围绕良好的贡献者（contributor）设计展开，我们需要哪些贡献者？
 
-| Area                        | Contributors                                                        |
-| --------------------------- | ------------------------------------------------------------------- |
-| git attribution             | Context                                                             |
-| memories                    | Context + Tool + Output                                             |
-| guardian                    | Context + Request                                                   |
-| goal                        | Tool + Runtime                                                      |
-| image generation            | Tool + Output                                                       |
-| skills                      | Context + Turn                                                      |
-| personality                 | Context                                                             |
-| plugins / apps / connectors | Context + Turn                                                      |
-| shell snapshot              | Runtime                                                             |
-| web search                  | Tool                                                                |
-| AGENTS.md                   | Context (Runtime too only if you want eager refresh/cache behavior) |
-| future sandboxing           | probably Request + Runtime                                          |
+| 领域                        | 贡献者                                                       |
+| --------------------------- | ------------------------------------------------------------ |
+| git 署名                    | Context                                                      |
+| 记忆                        | Context + Tool + Output                                      |
+| guardian                    | Context + Request                                            |
+| 目标                        | Tool + Runtime                                               |
+| 图像生成                    | Tool + Output                                                |
+| skills                      | Context + Turn                                               |
+| 个性                        | Context                                                      |
+| 插件 / 应用 / 连接器        | Context + Turn                                               |
+| shell 快照                  | Runtime                                                      |
+| 网页搜索                    | Tool                                                         |
+| AGENTS.md                   | Context（仅当需要主动刷新/缓存行为时才加上 Runtime）         |
+| 未来的沙箱机制              | 可能是 Request + Runtime                                     |

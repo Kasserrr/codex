@@ -612,8 +612,8 @@ def test_runtime_package_template_has_no_checked_in_binaries() -> None:
 
 def test_examples_readme_points_to_runtime_version_source_of_truth() -> None:
     """Document that examples should point at the dependency pin, not release lore."""
-    readme = (ROOT / "examples" / "README.md").read_text()
-    assert "The pinned runtime version comes from the SDK package dependency." in readme
+    readme = (ROOT / "examples" / "README.md").read_text(encoding="utf-8")
+    assert "固定的运行时版本来自 SDK 包依赖" in readme
 
 
 def test_runtime_distribution_name_is_consistent() -> None:
@@ -636,7 +636,7 @@ def test_runtime_distribution_name_is_consistent() -> None:
 def test_source_sdk_package_declares_stable_documentation() -> None:
     """Public package metadata should link stable docs."""
     pyproject = tomllib.loads((ROOT / "pyproject.toml").read_text())
-    readme = (ROOT / "README.md").read_text()
+    readme = (ROOT / "README.md").read_text(encoding="utf-8")
 
     assert {
         "description": pyproject["project"]["description"],

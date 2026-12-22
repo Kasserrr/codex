@@ -1,6 +1,6 @@
 # codex-responses-api-proxy
 
-#### tl;dr:
+#### 太长不看：
 
 ```
 # Launch the proxy, dump request/response pairs to /tmp/proxy
@@ -26,25 +26,21 @@ model_provider = "codex-responses-api-proxy"
 codex -p proxy
 ```
 
-# Detailed docs
+# 详细文档
 
-A strict HTTP proxy that forwards `POST /v1/responses` to the OpenAI API
-(`https://api.openai.com`). It authenticates with an API key by default, or with
-short-lived OpenAI credentials obtained through GitHub Actions OIDC. Other
-requests are rejected with `403 Forbidden`, except for the optional shutdown
-endpoint described below.
+一个严格的 HTTP 代理，将 `POST /v1/responses` 转发到 OpenAI API（`https://api.openai.com`）。它默认使用 API 密钥进行身份验证，也可以使用通过 GitHub Actions OIDC 获取的短期 OpenAI 凭据。除下文所述的可选关闭端点外，其他请求都会以 `403 Forbidden` 拒绝。
 
-## API-key usage (default)
+## 使用 API 密钥（默认）
 
-**IMPORTANT:** `codex-responses-api-proxy` is designed to be run by a privileged user with access to `OPENAI_API_KEY` so that an unprivileged user cannot inspect or tamper with the process. Though if `--http-shutdown` is specified, an unprivileged user _can_ make a `GET` request to `/shutdown` to shutdown the server, as an unprivileged user could not send `SIGTERM` to kill the process.
+**重要**：`codex-responses-api-proxy` 设计为由有权访问 `OPENAI_API_KEY` 的特权用户运行，这样非特权用户就无法检查或篡改该进程。不过，如果指定了 `--http-shutdown`，非特权用户**可以**向 `/shutdown` 发出 `GET` 请求来关闭服务器，因为非特权用户无法发送 `SIGTERM` 来终止该进程。
 
-A privileged user (i.e., `root` or a user with `sudo`) who has access to `OPENAI_API_KEY` would run the following to start the server, as `codex-responses-api-proxy` reads the auth token from `stdin`:
+有权访问 `OPENAI_API_KEY` 的特权用户（即 `root` 或拥有 `sudo` 权限的用户）可运行以下命令启动服务器，因为 `codex-responses-api-proxy` 从 `stdin` 读取身份验证令牌：
 
 ```shell
 printenv OPENAI_API_KEY | env -u OPENAI_API_KEY codex-responses-api-proxy --http-shutdown --server-info /tmp/server-info.json
 ```
 
-A non-privileged user would then run Codex as follows, specifying the `model_provider` dynamically:
+随后，非特权用户按如下方式运行 Codex，并动态指定 `model_provider`：
 
 ```shell
 PROXY_PORT=$(jq .port /tmp/server-info.json)
@@ -54,37 +50,21 @@ codex exec -c "model_providers.openai-proxy={ name = 'OpenAI Proxy', base_url = 
     'Your prompt here'
 ```
 
-When the unprivileged user was finished, they could shutdown the server using `curl` (since `kill -SIGTERM` is not an option):
+非特权用户使用完毕后，可以用 `curl` 关闭服务器（因为无法使用 `kill -SIGTERM`）：
 
 ```shell
 curl --fail --silent --show-error "${PROXY_BASE_URL}/shutdown"
 ```
 
-## GitHub Actions OIDC (OpenAI API)
+## GitHub Actions OIDC（OpenAI API）
 
-The proxy can exchange GitHub Actions OIDC identities for short-lived OpenAI
-API service account credentials. This removes the need to store a long-lived
-OpenAI API key in GitHub secrets. It requires a workflow/job with
-`permissions: { id-token: write, contents: read }` and an OpenAI organization
-owner to configure a workload identity provider and service account mapping.
-See the [OpenAI GitHub Actions federation guide](https://developers.openai.com/api/docs/guides/workload-identity-federation/github-actions).
-Set the provider audience to the exact value used by the workflow, and restrict
-the mapping to trusted repository, ref, and workflow claims.
+该代理可以将 GitHub Actions OIDC 身份交换为短期的 OpenAI API 服务账号凭据。这样就无需在 GitHub secrets 中存储长期有效的 OpenAI API 密钥。它要求工作流/作业具有 `permissions: { id-token: write, contents: read }`，并需要 OpenAI 组织所有者配置工作负载身份提供方和服务账号映射。请参阅 [OpenAI GitHub Actions 联合身份指南](https://developers.openai.com/api/docs/guides/workload-identity-federation/github-actions)。请将提供方的 audience 设置为工作流所用的确切值，并将映射限制为受信任的仓库、ref 和工作流声明。
 
-In this mode, stdin supplies GitHub's `ACTIONS_ID_TOKEN_REQUEST_TOKEN`, **not**
-the minted GitHub OIDC JWT or an OpenAI API key. The proxy needs that request
-credential to request fresh subject tokens during long runs.
+在此模式下，stdin 提供的是 GitHub 的 `ACTIONS_ID_TOKEN_REQUEST_TOKEN`，**而不是**签发的 GitHub OIDC JWT 或 OpenAI API 密钥。代理需要该请求凭据，以便在长时间运行期间请求新的主体令牌。
 
-For the npm-installed proxy, use Node.js 24 or newer for the example below.
-It sets `NODE_OPTIONS=--disable-sigusr1` to protect the launcher's credential
-input from Node's debugger. Some older Node versions accepted by the npm package
-do not support this option and will exit before starting the proxy. To run
-without Node.js, replace `codex-responses-api-proxy` in the example with the
-path to the native binary; keep the same pipe and environment handling.
+对于通过 npm 安装的代理，下面的示例请使用 Node.js 24 或更高版本。它设置了 `NODE_OPTIONS=--disable-sigusr1`，以保护启动器的凭据输入不被 Node 调试器读取。npm 包接受的某些较旧 Node 版本不支持此选项，会在启动代理之前退出。若要在没有 Node.js 的情况下运行，请将示例中的 `codex-responses-api-proxy` 替换为原生二进制文件的路径；管道和环境处理方式保持不变。
 
-Supply the audience, provider ID, and service account ID as GitHub Actions
-variables (they are not secrets). Start the proxy as a privileged user, as in
-the API-key example:
+请以 GitHub Actions 变量的形式提供 audience、提供方 ID 和服务账号 ID（它们不是机密）。与 API 密钥示例一样，以特权用户身份启动代理：
 
 ```bash
 printenv ACTIONS_ID_TOKEN_REQUEST_TOKEN | (
@@ -100,57 +80,27 @@ printenv ACTIONS_ID_TOKEN_REQUEST_TOKEN | (
 )
 ```
 
-All four OIDC settings are required with `--github-oidc` and are rejected
-without it. Pass `--github-oidc-request-url` directly from
-`ACTIONS_ID_TOKEN_REQUEST_URL` supplied by the trusted GitHub runner, as shown
-above. Do not set or overwrite it from workflow inputs, repository content, or
-an untrusted subprocess. The proxy sends the GitHub request credential to that
-URL. It requires HTTPS and refuses redirects, but it does not verify that GitHub
-owns the destination. Do not substitute an OIDC issuer or discovery URL.
+使用 `--github-oidc` 时，四项 OIDC 设置均为必需；未使用它时，这些设置会被拒绝。请如上所示，直接传入由受信任的 GitHub runner 提供的 `ACTIONS_ID_TOKEN_REQUEST_URL` 作为 `--github-oidc-request-url`。不要用工作流输入、仓库内容或不受信任的子进程来设置或覆盖它。代理会将 GitHub 请求凭据发送到该 URL。它要求使用 HTTPS 并拒绝重定向，但不会验证目标是否归 GitHub 所有。不要用 OIDC issuer 或 discovery URL 代替。
 
-In OIDC mode only the default `https://api.openai.com/v1/responses` upstream is
-allowed, and redirects on both token and Responses requests are disabled.
-Azure/custom provider URLs continue to work in API-key mode.
+在 OIDC 模式下，只允许默认的 `https://api.openai.com/v1/responses` 上游，并且令牌请求和 Responses 请求的重定向均被禁用。Azure/自定义提供方 URL 在 API 密钥模式下仍可使用。
 
-Use a real pipe for either credential type, as in the examples above. Bash
-here-strings and here-documents can create a seekable temporary file containing
-the credential. If you background the proxy, do not wrap the entire pipeline
-in another shell: it could retain the original credential environment while
-it waits.
+无论使用哪种凭据，都请像上面的示例那样使用真正的管道。Bash 的 here-string 和 here-document 可能会创建包含凭据的可定位（seekable）临时文件。如果要在后台运行代理，不要把整个管道包装在另一个 shell 中：该 shell 在等待期间可能会保留原始凭据环境。
 
-The proxy performs an initial exchange before writing server info. It keeps
-the access token in process memory, renews it using a fresh GitHub JWT before
-expiry, and serializes concurrent renewals. A failed renewal fails closed with
-HTTP 502; it does not reuse an expired token or replay a Responses POST. It
-shares the failure with waiting requests and delays further exchange attempts
-by one second, doubling after each failure up to 30 seconds. A successful
-exchange resets that delay. If the Responses endpoint returns 401, the proxy
-passes through that response and discards only the credential used for it;
-the next request can obtain a fresh one.
+代理会在写入服务器信息之前执行一次初始交换。它将访问令牌保存在进程内存中，在到期前使用新的 GitHub JWT 进行续期，并将并发续期串行化。续期失败时采取失败即拒绝策略，返回 HTTP 502；它不会重用已过期的令牌，也不会重放 Responses POST。它会将该失败结果共享给等待中的请求，并将后续交换尝试推迟一秒，此后每次失败延迟加倍，最长 30 秒。交换成功后会重置该延迟。如果 Responses 端点返回 401，代理会透传该响应，并且只丢弃该次请求所用的凭据；下一个请求可以获取新的凭据。
 
-The proxy never returns tokens over its local HTTP API. Token endpoint error
-bodies and credential-bearing URL errors are suppressed in diagnostics.
+代理绝不会通过其本地 HTTP API 返回令牌。诊断信息中会隐去令牌端点的错误正文以及携带凭据的 URL 错误。
 
-**Caller responsibilities:** run the proxy with the existing privileged-process
-protections. Remove `ACTIONS_ID_TOKEN_REQUEST_TOKEN` and
-`ACTIONS_ID_TOKEN_REQUEST_URL` from the environment **before** launching Codex
-or any untrusted subprocess. The proxy cannot sanitize the parent GitHub
-runner's environment for other steps. Never put GitHub or OpenAI bearer tokens
-in arguments, Codex config, server-info files, `GITHUB_OUTPUT`, or
-`GITHUB_ENV`. Retain the same privilege separation as API-key mode. The
-OIDC mode uses sensitive HTTP headers and zeroizes temporary credential
-buffers; it does not make the API-key path's single static, mlocked-allocation
-guarantee for tokens passing through the HTTP/JSON client.
+**调用方职责**：使用现有的特权进程保护措施运行代理。在启动 Codex 或任何不受信任的子进程**之前**，从环境中移除 `ACTIONS_ID_TOKEN_REQUEST_TOKEN` 和 `ACTIONS_ID_TOKEN_REQUEST_URL`。代理无法为其他步骤清理父级 GitHub runner 的环境。绝不要将 GitHub 或 OpenAI bearer 令牌放入参数、Codex 配置、server-info 文件、`GITHUB_OUTPUT` 或 `GITHUB_ENV`。请保持与 API 密钥模式相同的权限分离。OIDC 模式使用敏感 HTTP 标头，并对临时凭据缓冲区清零；对于经过 HTTP/JSON 客户端的令牌，它不提供 API 密钥路径所具有的单一静态、已 mlock 内存分配保证。
 
-## Behavior
+## 行为
 
-- By default reads the API key from `stdin`. With `--github-oidc`, reads the GitHub OIDC request credential instead; see above.
-- In API-key mode, formats the header value as `Bearer <key>` and attempts to `mlock(2)` the memory holding that header so it is not swapped to disk.
-- Listens on the provided port or an ephemeral port if `--port` is not specified.
-- Accepts exactly `POST /v1/responses` (no query string). The request body is forwarded to the configured upstream (by default `https://api.openai.com/v1/responses`) with `Authorization` set to the selected API key or OpenAI access token. All original request headers (except any incoming `Authorization`) are forwarded upstream, with `Host` overridden to the upstream host. For other requests, it responds with `403`, aside from the optional shutdown endpoint.
-- Optionally writes a single-line JSON file with server info, currently `{ "port": <u16>, "pid": <u32> }`.
-- Optionally writes request/response JSON dumps to a directory. Each accepted request gets a pair of files that share a sequence/timestamp prefix, for example `000001-1846179912345-request.json` and `000001-1846179912345-response.json`. Header values are dumped in full except `Authorization` and any header whose name includes `cookie`, which are redacted. Bodies are written as parsed JSON when possible, otherwise as UTF-8 text.
-- Optional `--http-shutdown` enables `GET /shutdown` to terminate the process with exit code `0`. This allows one user (e.g., `root`) to start the proxy and another unprivileged user on the host to shut it down.
+- 默认从 `stdin` 读取 API 密钥。使用 `--github-oidc` 时，则读取 GitHub OIDC 请求凭据；见上文。
+- 在 API 密钥模式下，将标头值格式化为 `Bearer <key>`，并尝试对保存该标头的内存执行 `mlock(2)`，使其不会被交换到磁盘。
+- 在提供的端口上监听；如果未指定 `--port`，则使用临时端口。
+- 只接受 `POST /v1/responses`（不带查询字符串）。请求正文会转发到配置的上游（默认为 `https://api.openai.com/v1/responses`），并将 `Authorization` 设置为所选的 API 密钥或 OpenAI 访问令牌。所有原始请求标头（传入的 `Authorization` 除外）都会转发到上游，其中 `Host` 会被覆盖为上游主机。对于其他请求，除可选的关闭端点外，均响应 `403`。
+- 可选择写入一个包含服务器信息的单行 JSON 文件，目前为 `{ "port": <u16>, "pid": <u32> }`。
+- 可选择将请求/响应的 JSON 转储写入某个目录。每个被接受的请求都会得到一对共享序号/时间戳前缀的文件，例如 `000001-1846179912345-request.json` 和 `000001-1846179912345-response.json`。标头值会完整转储，但 `Authorization` 以及名称中包含 `cookie` 的任何标头会被脱敏。正文会尽可能写为解析后的 JSON，否则写为 UTF-8 文本。
+- 可选的 `--http-shutdown` 会启用 `GET /shutdown`，以退出码 `0` 终止进程。这样，一个用户（例如 `root`）可以启动代理，而宿主机上的另一个非特权用户可以将其关闭。
 
 ## CLI
 
@@ -160,14 +110,14 @@ codex-responses-api-proxy [--port <PORT>] [--server-info <FILE>] [--http-shutdow
    --service-account-id <ID> --github-oidc-request-url <URL>]
 ```
 
-- `--port <PORT>`: Port to bind on `127.0.0.1`. If omitted, an ephemeral port is chosen.
-- `--server-info <FILE>`: If set, the proxy writes a single line of JSON with `{ "port": <PORT>, "pid": <PID> }` once listening.
-- `--http-shutdown`: If set, enables `GET /shutdown` to exit the process with code `0`.
-- `--upstream-url <URL>`: Absolute URL to forward requests to. Defaults to `https://api.openai.com/v1/responses`.
-- `--dump-dir <DIR>`: If set, writes one request JSON file and one response JSON file per accepted proxy call under this directory. Filenames use a shared sequence/timestamp prefix so each pair is easy to correlate.
-- Authentication is `Authorization: Bearer <key>` in API-key mode and `Authorization: Bearer <OpenAI access token>` in OIDC mode.
+- `--port <PORT>`：在 `127.0.0.1` 上绑定的端口。如果省略，则选择一个临时端口。
+- `--server-info <FILE>`：如果设置，代理开始监听后会写入一行 JSON，内容为 `{ "port": <PORT>, "pid": <PID> }`。
+- `--http-shutdown`：如果设置，则启用 `GET /shutdown`，以退出码 `0` 退出进程。
+- `--upstream-url <URL>`：请求转发目标的绝对 URL。默认为 `https://api.openai.com/v1/responses`。
+- `--dump-dir <DIR>`：如果设置，则在此目录下为每次被接受的代理调用写入一个请求 JSON 文件和一个响应 JSON 文件。文件名使用共享的序号/时间戳前缀，便于将每对文件对应起来。
+- 身份验证在 API 密钥模式下为 `Authorization: Bearer <key>`，在 OIDC 模式下为 `Authorization: Bearer <OpenAI access token>`。
 
-For Azure, for example (ensure your deployment accepts `Authorization: Bearer <key>`):
+以 Azure 为例（请确保你的部署接受 `Authorization: Bearer <key>`）：
 
 ```shell
 printenv AZURE_OPENAI_API_KEY | env -u AZURE_OPENAI_API_KEY codex-responses-api-proxy \
@@ -176,23 +126,23 @@ printenv AZURE_OPENAI_API_KEY | env -u AZURE_OPENAI_API_KEY codex-responses-api-
   --upstream-url "https://YOUR_PROJECT_NAME.openai.azure.com/openai/deployments/YOUR_DEPLOYMENT/responses?api-version=2025-04-01-preview"
 ```
 
-## Notes
+## 说明
 
-- Only `POST /v1/responses` is permitted. No query strings are allowed.
-- All request headers are forwarded to the upstream call (aside from overriding `Authorization` and `Host`). Response status and content-type are mirrored from upstream.
+- 只允许 `POST /v1/responses`。不允许任何查询字符串。
+- 所有请求标头都会转发到上游调用（`Authorization` 和 `Host` 会被覆盖，除此之外不变）。响应状态和 content-type 与上游保持一致。
 
-## Hardening Details
+## 加固细节
 
-Care is taken to restrict access/copying to the value of `OPENAI_API_KEY` retained in memory:
+我们谨慎地限制对内存中所保留的 `OPENAI_API_KEY` 值的访问/复制：
 
-- We leverage [`codex_process_hardening`](https://github.com/openai/codex/blob/main/codex-rs/process-hardening/README.md) so `codex-responses-api-proxy` is run with standard process-hardening techniques.
-- At startup, we allocate a `1024` byte buffer on the stack and copy `"Bearer "` into the start of the buffer.
-- We then read from `stdin`, copying the contents into the buffer after `"Bearer "`.
-- After verifying the key matches `/^[a-zA-Z0-9_-]+$/` (and does not exceed the buffer), we create a `String` from that buffer (so the data is now on the heap).
-- We zero out the stack-allocated buffer using https://crates.io/crates/zeroize so it is not optimized away by the compiler.
-- We invoke `.leak()` on the `String` so we can treat its contents as a `&'static str`, as it will live for the rest of the process.
-- On UNIX, we `mlock(2)` the memory backing the `&'static str`.
-- When using the `&'static str` when building an HTTP request, we use `HeaderValue::from_static()` to avoid copying the `&str`.
-- We also invoke `.set_sensitive(true)` on the `HeaderValue`, which in theory indicates to other parts of the HTTP stack that the header should be treated with "special care" to avoid leakage:
+- 我们利用 [`codex_process_hardening`](https://github.com/openai/codex/blob/main/codex-rs/process-hardening/README.md)，使 `codex-responses-api-proxy` 在标准进程加固技术的保护下运行。
+- 启动时，我们在栈上分配一个 `1024` 字节的缓冲区，并将 `"Bearer "` 复制到缓冲区开头。
+- 然后从 `stdin` 读取，将内容复制到缓冲区中 `"Bearer "` 之后的位置。
+- 在验证密钥匹配 `/^[a-zA-Z0-9_-]+$/`（且未超出缓冲区）后，我们从该缓冲区创建一个 `String`（因此数据此时位于堆上）。
+- 我们使用 https://crates.io/crates/zeroize 将栈上分配的缓冲区清零，使该操作不会被编译器优化掉。
+- 我们对该 `String` 调用 `.leak()`，以便将其内容视为 `&'static str`，因为它将在进程的剩余生命周期内一直存在。
+- 在 UNIX 上，我们对支撑该 `&'static str` 的内存执行 `mlock(2)`。
+- 在构建 HTTP 请求时使用该 `&'static str`，我们通过 `HeaderValue::from_static()` 避免复制 `&str`。
+- 我们还对 `HeaderValue` 调用 `.set_sensitive(true)`，理论上这会向 HTTP 栈的其他部分表明，应对该标头给予“特别关照”以避免泄漏：
 
 https://github.com/hyperium/http/blob/439d1c50d71e3be3204b6c4a1bf2255ed78e1f93/src/header/value.rs#L346-L376

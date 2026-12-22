@@ -1,38 +1,13 @@
-# Python SDK releases
+# Python SDK 发布
 
-Stable CLI releases trigger `python-sdk-cli-release.yml` after `rust-release`
-finishes. Publication requires a successful `release` job and all required runtime
-assets on the published stable release; unrelated publisher failures, such as
-winget, do not block it. The downstream workflow checks that the release tag still
-points to that run's commit, builds the SDK and runtime from that revision, then
-publishes and verifies all runtime wheels before publishing and verifying the SDK.
-For CLI version X, the SDK version and its exact runtime dependency are both X.
-CLI prereleases do not trigger Python publication. Failures in this downstream
-workflow do not block CLI completion or `latest-alpha-cli`.
+稳定版 CLI 发布会在 `rust-release` 完成后触发 `python-sdk-cli-release.yml`。发布要求 `release` 作业成功，且已发布的稳定版中包含所有必需的运行时资源；无关的发布器失败（例如 winget）不会阻塞发布。下游工作流会检查发布标签是否仍指向该次运行的提交，从该修订版本构建 SDK 和运行时，然后先发布并验证所有运行时 wheel，再发布并验证 SDK。对于 CLI 版本 X，SDK 版本及其精确的运行时依赖版本均为 X。CLI 预发布版不会触发 Python 发布。该下游工作流失败不会阻塞 CLI 发布完成，也不会阻塞 `latest-alpha-cli`。
 
-The downstream workflow must exist on the default branch before GitHub can trigger
-it. The CLI release revision must contain the Python build scripts and generated
-contracts. It never substitutes newer SDK sources from the default branch.
+下游工作流必须存在于默认分支上，GitHub 才能触发它。CLI 发布修订版本必须包含 Python 构建脚本和生成的契约。它绝不会用默认分支上较新的 SDK 源码来替代。
 
-To retry independently, rerun the failed downstream jobs, or dispatch
-`python-sdk-cli-release.yml` with `cli_run_id` set to the Rust release's GitHub
-Actions run ID. The resolver checks the effective release job across run attempts
-and verifies the same tag, commit, and required assets again. Existing
-PyPI uploads are accepted, and verification still requires the complete release.
-Use a new version if already-published package contents need to change.
+要独立重试，请重新运行失败的下游作业，或手动触发 `python-sdk-cli-release.yml`，并将 `cli_run_id` 设置为 Rust 发布的 GitHub Actions 运行 ID。解析器会跨多次运行尝试检查实际生效的 release 作业，并再次验证相同的标签、提交和必需资源。已有的 PyPI 上传会被接受，但验证仍要求发布内容完整。如果需要更改已发布包的内容，请使用新版本。
 
-Before enabling publication, configure both `openai-codex` and
-`openai-codex-cli-bin` on PyPI to trust owner `openai`, repository `codex`, workflow
-`python-sdk-cli-release.yml`, environment `pypi`. The GitHub environment must permit
-this workflow on the default branch, which is the ref used by `workflow_run` and
-manual dispatch even though the build checks out the release commit. These PyPI
-and GitHub environment settings are managed outside the repository.
+启用发布之前，请在 PyPI 上将 `openai-codex` 和 `openai-codex-cli-bin` 都配置为信任：所有者 `openai`、仓库 `codex`、工作流 `python-sdk-cli-release.yml`、环境 `pypi`。GitHub 环境必须允许该工作流在默认分支上运行，因为 `workflow_run` 和手动触发使用的 ref 就是默认分支，尽管构建检出的是发布提交。这些 PyPI 和 GitHub 环境设置在仓库之外管理。
 
-Independent SDK releases remain available through `python-v*` tags and
-`python-sdk-release.yml`. Stable SDK versions must match the checked-in runtime
-pin; beta SDK versions such as `python-v0.1.0b1` can use an independently versioned
-runtime. Retain the existing trusted-publisher entries for this manual workflow
-and `python-runtime-release.yml`.
+仍可通过 `python-v*` 标签和 `python-sdk-release.yml` 独立发布 SDK。稳定版 SDK 的版本必须与已签入的运行时固定版本一致；测试版 SDK（例如 `python-v0.1.0b1`）可以使用独立版本号的运行时。请为该手动工作流和 `python-runtime-release.yml` 保留现有的可信发布者条目。
 
-See GitHub's [workflow_run documentation](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#workflow_run)
-and PyPI's [trusted-publisher setup](https://docs.pypi.org/trusted-publishers/adding-a-publisher/).
+请参阅 GitHub 的 [workflow_run 文档](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#workflow_run)和 PyPI 的[可信发布者设置](https://docs.pypi.org/trusted-publishers/adding-a-publisher/)。

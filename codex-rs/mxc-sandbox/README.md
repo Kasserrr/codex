@@ -1,150 +1,56 @@
-# Native Windows MXC sandbox
+# 原生 Windows MXC 沙箱
 
-This crate routes a command through the current Codex executable and directly
-into Microsoft's public MXC V1 SDK with inherited stdio. It requires a working
-Windows process security environment (PSEC). It never invokes MXC's AppContainer
-dispatcher, edits host ACLs, creates sandbox users, runs setup, or requests
-elevation. The existing Codex Windows sandboxes remain separate backends.
+本 crate 让命令经由当前的 Codex 可执行文件，直接进入 Microsoft 公开的 MXC V1 SDK，并继承 stdio。它需要可正常工作的 Windows 进程安全环境（PSEC）。它绝不会调用 MXC 的 AppContainer 分派器、编辑宿主 ACL、创建沙箱用户、运行设置程序或请求提权。现有的 Codex Windows 沙箱仍是独立的后端。
 
-Windows executors record `codex.windows_mxc.available` once per process with an
-`available=true|false` tag. This measures runtime availability independently of
-selection. Unsupported Windows executors reject MXC requests before execution.
+Windows 执行器在每个进程中记录一次 `codex.windows_mxc.available`，并带有 `available=true|false` 标签。它衡量的是运行时可用性，与是否被选用无关。不受支持的 Windows 执行器会在执行前拒绝 MXC 请求。
 
-`is_available()` caches the public SDK's ProcessContainer probe. This checks
-API presence and capabilities without creating a security environment; creation
-and request-specific failures remain launch errors. The SDK rejects requested
-deny paths when the host cannot enforce them.
+`is_available()` 会缓存公开 SDK 的 ProcessContainer 探测结果。它检查 API 是否存在及其能力，但不创建安全环境；创建失败和特定请求的失败仍属于启动错误。当宿主无法强制执行所请求的拒绝路径时，SDK 会拒绝这些路径。
 
-The wrapper inherits the command's pipes or ConPTY console. MXC creates its
-child suspended, assigns a kill-on-close job before resuming it, and retains
-the native policy through workload completion. Filesystem permissions come
-from the canonical Codex permission profile, including protected metadata
-carveouts. Supported managed network access allows IPv4 and IPv6 loopback
-clients and servers, including the dedicated proxy listeners, while denying
-direct non-loopback egress and general inbound network access.
-Win32k calls and desktop handles remain available for PowerShell startup;
-clipboard, input-injection, and desktop/system-control restrictions remain.
+包装器继承命令的管道或 ConPTY 控制台。MXC 以挂起状态创建子进程，在恢复其运行之前为其分配一个关闭即终止（kill-on-close）的作业，并在工作负载完成之前一直保留原生策略。文件系统权限来自规范的 Codex 权限配置，包括受保护元数据的只读例外。受支持的托管网络访问允许 IPv4 和 IPv6 回环客户端与服务器，包括专用的代理监听器，同时拒绝直接的非回环出站访问和一般的入站网络访问。Win32k 调用和桌面句柄仍然可用，以便启动 PowerShell；剪贴板、输入注入以及桌面/系统控制方面的限制仍然有效。
 
-Filesystem conflicts in the emitted policy are enforced by BaseContainer:
-equivalent path spellings and symlink/junction aliases use the strictest access
-(`deny` > read-only > read-write), while more-specific paths override ancestor
-grants. See the [BaseContainer path-precedence rules](https://github.com/microsoft/mxc/blob/main/docs/schema.md#overlapping-paths-for-windows-basecontainer).
+所生成策略中的文件系统冲突由 BaseContainer 强制处理：等价的路径写法以及符号链接/junction 别名采用最严格的访问权限（`deny` > 只读 > 读写），而更具体的路径会覆盖祖先路径的授权。请参阅 [BaseContainer 路径优先级规则](https://github.com/microsoft/mxc/blob/main/docs/schema.md#overlapping-paths-for-windows-basecontainer)。
 
-Do not call MXC's shared `normalize_object_conflicts` before or after volume
-expansion. Its identity preflight is used by mount-based backends and can reject
-an otherwise usable Windows policy when a network share does not support
-`FileIdInfo`, or a protected deny path cannot be opened for metadata. Codex sends
-explicit path grants without that object-identity lookup. The public SDK does
-perform metadata checks for missing paths: immediate failures produce warnings,
-while a check that exceeds five seconds rejects startup, including on a slow or
-unreachable network share.
-Hard-link names retain independent path permissions. An allowed name can read
-or modify the same file as a denied or read-only name.
+不要在卷展开之前或之后调用 MXC 共享的 `normalize_object_conflicts`。它的标识预检供基于挂载的后端使用；当网络共享不支持 `FileIdInfo`，或无法打开受保护的拒绝路径来读取元数据时，它可能会拒绝原本可用的 Windows 策略。Codex 发送显式的路径授权，不进行该对象标识查找。公开 SDK 确实会对缺失的路径执行元数据检查：立即失败会产生警告，而超过五秒的检查会拒绝启动，包括在缓慢或无法访问的网络共享上。硬链接的各个名称保留独立的路径权限。允许的名称可以读取或修改与被拒绝或只读名称相同的文件。
 
-Before expanding a writable volume root, the adapter checks whether a restricted
-directory names that root. For example, a read-only junction to writable `V:\`
-suppresses the generated write grant for `V:\projects`. Explicit grants beneath
-the root still apply. A child junction on another writable drive gets no generated
-write grant if it points beneath that restriction. When a deny names the same
-writable volume through another path, the adapter rejects the request before
-launch. Otherwise generated read-only grants such as `V:\.aws` could expose
-files beneath the denied root. These checks use the links present during
-policy construction.
+在展开可写卷根目录之前，适配器会检查是否有受限目录指向该根目录。例如，指向可写 `V:\` 的只读 junction 会抑制为 `V:\projects` 生成的写入授权。该根目录下的显式授权仍然适用。如果另一个可写驱动器上的子 junction 指向该限制之下，则不会为其生成写入授权。当拒绝规则通过另一路径指向同一个可写卷时，适配器会在启动前拒绝该请求。否则，生成的只读授权（例如 `V:\.aws`）可能会暴露被拒绝根目录下的文件。这些检查使用策略构建期间存在的链接。
 
-If the filesystem cannot supply a directory ID, the adapter compares resolved
-NT names. Different share names can refer to the same directory. If the adapter
-cannot distinguish a writable volume from a restricted directory, it reports both
-paths and stops before launch. Explicit grants outside volume expansion require
-no directory-identity comparison.
+如果文件系统无法提供目录 ID，适配器会比较解析后的 NT 名称。不同的共享名称可能指向同一目录。如果适配器无法区分可写卷与受限目录，它会报告这两个路径并在启动前停止。卷展开之外的显式授权不需要进行目录标识比较。
 
-## Selection and rollout
+## 选择与推出
 
-`windows.sandbox = "mxc"` is strict. The default-off `features.prefer_mxc`
-selects MXC for local execution when available unless local binding is explicitly
-forbidden; otherwise legacy configuration and setup apply. Remote executors keep
-their configured backend. Command failures never trigger backend fallback.
-Desktop can supply `-c features.prefer_mxc=true` from its saved rollout decision
-on the next local Windows launch. Gate changes require a subsequent launch, and
-rollback may require legacy setup. `config/read` retains the configured sandbox;
-`windowsSandbox/readiness` reflects the effective local selection.
+`windows.sandbox = "mxc"` 是严格的。默认关闭的 `features.prefer_mxc` 会在 MXC 可用时为本地执行选择 MXC，除非明确禁止本地绑定；否则适用旧版配置和设置流程。远程执行器保留其已配置的后端。命令失败绝不会触发后端回退。桌面端可以在下一次本地 Windows 启动时，根据其保存的推出决策提供 `-c features.prefer_mxc=true`。开关变更需要后续启动才能生效，回滚可能需要旧版设置流程。`config/read` 保留已配置的沙箱；`windowsSandbox/readiness` 反映本地实际生效的选择。
 
-## Launch contract
+## 启动契约
 
-The helper passes through child exit codes. When preparation or SDK launch fails,
-the existing command event records the following diagnostic in `exit_code` for
-`sandbox_backend = 'windows_mxc'`. A child can return the same code, so use
-these values for diagnostics only. Wait errors and timeouts still return 1.
+辅助程序会透传子进程的退出码。当准备或 SDK 启动失败时，对于 `sandbox_backend = 'windows_mxc'`，现有的命令事件会在 `exit_code` 中记录以下诊断值。子进程可能返回相同的代码，因此这些值仅用于诊断。等待错误和超时仍返回 1。
 
-| Exit code       | Launcher failure                                                                                                                      |
-| --------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
-| 1000001         | Preparing the MXC request                                                                                                             |
-| 1000002         | SDK backend unavailable                                                                                                               |
-| 1000003         | SDK policy validation                                                                                                                 |
-| 1000004         | Malformed SDK request                                                                                                                 |
-| 1000005         | Other SDK spawn error                                                                                                                 |
-| 1000006         | `CreateProcessSecurityEnvironment` without a Win32 HRESULT                                                                            |
-| 1100000–1165535 | `CreateProcessSecurityEnvironment` with HRESULT `0x8007xxxx`. Subtract 1100000 for the Win32 code (e.g. 1100005 means access denied). |
+| 退出码 | 启动器故障 |
+| --- | --- |
+| 1000001 | 准备 MXC 请求 |
+| 1000002 | SDK 后端不可用 |
+| 1000003 | SDK 策略验证 |
+| 1000004 | SDK 请求格式错误 |
+| 1000005 | 其他 SDK 进程创建错误 |
+| 1000006 | `CreateProcessSecurityEnvironment` 失败且没有 Win32 HRESULT |
+| 1100000–1165535 | `CreateProcessSecurityEnvironment` 失败并带有 HRESULT `0x8007xxxx`。减去 1100000 即为 Win32 代码（例如 1100005 表示拒绝访问）。 |
 
-`create_command_args()` wraps the command like the Seatbelt backend, using the
-executor's Codex executable as the native SDK helper. It carries one typed
-request: the canonical `PermissionProfile`, policy cwd, proxy context, and exact
-argv. The helper inherits command cwd, environment, and stdio from the shared
-process path; policy cwd can differ from command cwd.
+`create_command_args()` 像 Seatbelt 后端一样包装命令，使用执行器的 Codex 可执行文件作为原生 SDK 辅助程序。它携带一个类型化请求：规范的 `PermissionProfile`、策略 cwd、代理上下文和精确的 argv。辅助程序从共享的进程路径继承命令 cwd、环境和 stdio；策略 cwd 可以与命令 cwd 不同。
 
-Windows MXC reserves `SystemDrive` and `LOCALAPPDATA` for the host's validated,
-nonempty values in both wrapper and explicit child environments. Caller
-overrides are replaced case-insensitively; unavailable host values fail before
-launch with a diagnostic naming the variable.
-Windows may virtualize the child's `LOCALAPPDATA` into a sandbox directory
-beneath the host profile.
+在包装器环境和显式子进程环境中，Windows MXC 都将 `SystemDrive` 和 `LOCALAPPDATA` 保留给宿主经过验证的非空值。调用方的覆盖值会以不区分大小写的方式被替换；如果宿主值不可用，则在启动前失败，并给出指明该变量的诊断信息。Windows 可能会将子进程的 `LOCALAPPDATA` 虚拟化到宿主用户配置文件下的沙箱目录中。
 
-The request uses launcher-only environment chunks to leave Windows' command-line
-budget to the workload. Payloads are limited to 1,000,000 UTF-8 bytes and chunks
-to 4096 bytes; the helper removes them before native process creation. Use
-`codex sandbox windows` to debug through the same preparation path as execution.
+请求使用仅供启动器使用的环境变量分块，以便将 Windows 的命令行长度预算留给工作负载。载荷限制为 1,000,000 个 UTF-8 字节，每个分块限制为 4096 字节；辅助程序会在创建原生进程之前将其移除。使用 `codex sandbox windows` 可以通过与执行相同的准备路径进行调试。
 
-## Limits and Windows validation
+## 限制与 Windows 验证
 
-- Deny globs use the existing Windows sandbox resolver to expand matching files
-  and directories into concrete paths before launch. This has the same snapshot
-  semantics and scan limits as the existing Windows sandbox.
-- Native deny paths depend on the host's capability probe. An installed Windows
-  update alone is not treated as evidence that every policy feature is enabled.
-- When MXC is the executor's selected backend, managed networking defaults
-  `allow_local_binding` to `true`. An effective `false` after applying managed
-  requirements is a configuration error: native host-loopback access
-  is bidirectional, and MXC's proxy-peer identity mode is not integrated here.
-  `true` permits local servers and direct host-loopback connections and removes
-  the proxy's additional private-network destination checks. Proxy domain rules
-  still apply to proxied traffic; direct DNS remains denied. This default also
-  applies to remote Windows executors and does not enable disabled networking.
-- Read-only volume-root grants recurse without enumerating children. Writable
-  volume-root grants do not recurse, so the adapter grants the root and its
-  immediate children; new children added during a running command are not
-  implicitly writable.
-- Default read access excludes network shares unrelated to the policy or command
-  cwd. Explicit read/write grants remain supported. Unrelated shares are not
-  probed for object identity or enumerated for implicit reads.
-- The native API represents paths and environment values as Unicode strings.
-  Non-Unicode values fail instead of undergoing lossy conversion.
-- An empty child environment still uses the Windows user-profile defaults.
-  Supplying only two keys would turn it into an incomplete explicit environment,
-  so the wrapper's bootstrap values are removed before the SDK selects defaults.
-  Nonempty environments remain explicit except for these two host-owned values.
-- The upstream runner terminates remaining descendants when the foreground
-  process exits, as well as on cancellation. Both existing Windows backends
-  preserve descendants after normal exit, so detached servers currently lose
-  that behavior under MXC. Retaining descendants safely requires a longer-lived
-  owner for the native policy and job.
-- The command itself remains subject to Windows' command-line length limit.
-- Portable tests validate policy translation and wrapper arguments. Actual
-  enforcement, nested access overrides, alternate path encodings, junctions
-  and hardlinks, protected metadata, ConPTY behavior, process-tree cancellation,
-  proxy isolation, and
-  comparison with the existing Windows and Unix sandboxes require the smoke
-  suite on supported Windows and the corresponding platform hosts.
-  Test the normal `powershell.exe` and `pwsh.exe` command paths, not only `cmd.exe`.
+- 拒绝 glob 使用现有的 Windows 沙箱解析器，在启动前将匹配的文件和目录展开为具体路径。其快照语义和扫描限制与现有的 Windows 沙箱相同。
+- 原生拒绝路径取决于宿主的能力探测。仅安装了某个 Windows 更新，并不能作为每项策略功能都已启用的证据。
+- 当 MXC 是执行器所选的后端时，托管网络将 `allow_local_binding` 默认为 `true`。应用托管要求后，实际生效值为 `false` 属于配置错误：原生宿主回环访问是双向的，且此处未集成 MXC 的代理对端身份模式。`true` 允许本地服务器和直接的宿主回环连接，并移除代理对私有网络目标的额外检查。代理域名规则仍适用于经代理的流量；直接 DNS 仍被拒绝。此默认值也适用于远程 Windows 执行器，并且不会启用已禁用的网络。
+- 只读卷根目录授权会递归生效，无需枚举子项。可写卷根目录授权不会递归，因此适配器会对根目录及其直接子项授权；命令运行期间新增的子项不会隐式可写。
+- 默认读取权限不包括与策略或命令 cwd 无关的网络共享。仍支持显式的读/写授权。不会对无关的共享进行对象标识探测，也不会为隐式读取而枚举它们。
+- 原生 API 将路径和环境变量值表示为 Unicode 字符串。非 Unicode 值会失败，而不会进行有损转换。
+- 空的子进程环境仍使用 Windows 用户配置文件的默认值。如果只提供两个键，会将其变成不完整的显式环境，因此在 SDK 选择默认值之前，会移除包装器的引导值。除这两个由宿主拥有的值之外，非空环境保持显式。
+- 上游运行器会在前台进程退出时以及取消时终止剩余的后代进程。现有的两个 Windows 后端在正常退出后都会保留后代进程，因此分离运行的服务器目前在 MXC 下会失去该行为。要安全地保留后代进程，需要为原生策略和作业提供一个生命周期更长的所有者。
+- 命令本身仍受 Windows 命令行长度限制的约束。
+- 可移植测试验证策略转换和包装器参数。实际的强制执行、嵌套访问覆盖、替代路径编码、junction 和硬链接、受保护元数据、ConPTY 行为、进程树取消、代理隔离，以及与现有 Windows 和 Unix 沙箱的比较，都需要在受支持的 Windows 和相应的平台宿主上运行冒烟测试套件。请测试常规的 `powershell.exe` 和 `pwsh.exe` 命令路径，而不仅仅是 `cmd.exe`。
 
-The MXC git revision is pinned with the workspace dependencies. Native launch
-errors are returned without dumping the SDK's diagnostic buffer, which may
-contain command or environment data.
+MXC 的 git 修订版本随工作区依赖一起固定。返回原生启动错误时不会转储 SDK 的诊断缓冲区，因为其中可能包含命令或环境数据。

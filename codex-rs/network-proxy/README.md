@@ -1,23 +1,21 @@
 # codex-network-proxy
 
-`codex-network-proxy` is Codex's local network policy enforcement proxy. It runs:
+`codex-network-proxy` 是 Codex 的本地网络策略强制执行代理。它运行：
 
-- an HTTP proxy (default `127.0.0.1:3128`)
-- a SOCKS5 proxy (default `127.0.0.1:8081`, enabled by default)
+- 一个 HTTP 代理（默认 `127.0.0.1:3128`）
+- 一个 SOCKS5 代理（默认 `127.0.0.1:8081`，默认启用）
 
-On Windows, managed HTTP listeners prefer ports `3128-3159`, and SOCKS5 listeners prefer ports
-`8081-8112`. An explicitly configured port is attempted first. If every preferred port is occupied,
-the proxy preserves its existing ephemeral loopback fallback.
+在 Windows 上，托管 HTTP 监听器优先使用端口 `3128-3159`，SOCKS5 监听器优先使用端口 `8081-8112`。显式配置的端口会最先尝试。如果所有首选端口都被占用，代理会保留其现有行为，回退到临时环回端口。
 
-It enforces an allow/deny policy and a "limited" mode intended for read-only network access.
+它强制执行允许/拒绝策略，并提供用于只读网络访问的 "limited" 模式。
 
-## Quickstart
+## 快速开始
 
-### 1) Configure
+### 1) 配置
 
-`codex-network-proxy` reads from Codex's merged `config.toml` (via `codex-core` config loading).
+`codex-network-proxy` 从 Codex 合并后的 `config.toml` 读取配置（通过 `codex-core` 的配置加载）。
 
-Network settings live under the selected permissions profile. Example config:
+网络设置位于所选的权限配置下。配置示例：
 
 ```toml
 default_permissions = "workspace"
@@ -81,14 +79,11 @@ strip_request_headers = ["authorization"]
 "/tmp/example.sock" = "allow"
 ```
 
-### 2) Run the proxy
+### 2) 运行代理
 
-In a Codex permission profile, set `version = 2` on `[permissions.<profile>.network.mitm]`
-before using scoped hooks or credential substitution. Older clients reject this table key,
-so rolling back cannot silently enable unconditional header injection.
+在 Codex 权限配置中，使用限定作用域的 hook 或凭据替换之前，请在 `[permissions.<profile>.network.mitm]` 上设置 `version = 2`。较旧的客户端会拒绝此表键，因此回滚时不会静默启用无条件的请求头注入。
 
-The proxy can also run without a full Codex permissions profile. Put the network policy in a
-standalone JSON file:
+代理也可以在没有完整 Codex 权限配置的情况下运行。将网络策略放入独立的 JSON 文件：
 
 ```json
 {
@@ -108,101 +103,45 @@ standalone JSON file:
 }
 ```
 
-`mitm` defaults to `false`. `mitm_ca` defaults to `None` and is omitted from serialized JSON when
-unset. HTTPS MITM is enabled automatically for limited mode or configured `mitm_hooks`. Set `mitm` to
-`true` to enable it explicitly. The proxy requires `network.enabled = true`. Unknown policy fields are rejected in both modes.
-Standalone documents may include a top-level `metadata` value and omit `constraints`.
+`mitm` 默认为 `false`。`mitm_ca` 默认为 `None`，未设置时会从序列化的 JSON 中省略。使用 limited 模式或配置了 `mitm_hooks` 时，HTTPS MITM 会自动启用。将 `mitm` 设为 `true` 可显式启用它。代理要求 `network.enabled = true`。未知的策略字段在两种模式下都会被拒绝。独立文档可以包含顶层 `metadata` 值，并可以省略 `constraints`。
 
 ```bash
 cargo run -p codex-network-proxy -- --config /path/to/network-proxy.json
 ```
 
-Managed hosts must pass `--strict`, which rejects unknown fields at every typed level and requires
-an explicit `constraints` object. Library callers use `StaticNetworkProxyConfig::from_slice_strict`
-for the same checks.
+托管宿主必须传入 `--strict`，它会在每个类型化层级拒绝未知字段，并要求显式提供 `constraints` 对象。库调用方可使用 `StaticNetworkProxyConfig::from_slice_strict` 执行相同的检查。
 
-#### Consult a policy engine on Unix
+#### 在 Unix 上咨询策略引擎
 
-An embedded proxy can use `NetworkProxyBuilder::policy_decider`. To use a separate policy
-process with the standalone executable, run
+嵌入式代理可以使用 `NetworkProxyBuilder::policy_decider`。要让独立可执行文件使用单独的策略进程，请运行
 
 ```bash
 codex-network-proxy --config /path/to/network-proxy.json --strict --policy-socket /run/policy/ask.sock
 ```
 
-The resolved JSON must explicitly set `constraints.allowlist_expansion_enabled` to `true`.
-Never enable expansion for a fixed managed allowlist. `--strict` validates the configuration.
-Use a canonical path to a private socket (0600) in a private directory (0700).
-The proxy checks the peer UID against the socket owner. Isolate that UID, the
-configuration, and the whole path from the workload.
-Use a dedicated socket for each policy context. Workload Unix socket grants cannot be
-combined with this option, since an allowed path could alias the policy socket.
+解析后的 JSON 必须将 `constraints.allowlist_expansion_enabled` 显式设为 `true`。切勿为固定的托管允许列表启用扩展。`--strict` 会校验配置。请使用规范路径，指向位于私有目录（0700）中的私有套接字（0600）。代理会检查对端 UID 是否与套接字所有者一致。请将该 UID、配置以及整个路径与工作负载隔离。每个策略上下文都应使用专用套接字。工作负载的 Unix 套接字授权不能与此选项同时使用，因为被允许的路径可能是策略套接字的别名。
 
-Explicit domain denials win. Static allows skip the engine, so omit grants that the engine
-needs to review. On a reviewable miss the proxy opens one Unix stream and writes a JSON
-line such as `{"host":"example.org","port":443}`. The engine reads the line, returns
-the JSON boolean `true` or `false` (at most 16 bytes), and closes the stream.
-Only `true` approves. Set `network.allow_upstream_proxy` to `false` to enforce
-address restrictions at the final dial. By default the proxy can inherit an upstream
-proxy from the environment. In that case the upstream may resolve the name again
-and choose an IP that Codex cannot check.
+显式的域名拒绝优先。静态允许会跳过引擎，因此请省略需要由引擎审查的授权。遇到可审查的未命中时，代理会打开一个 Unix 流并写入一行 JSON，例如 `{"host":"example.org","port":443}`。引擎读取该行，返回 JSON 布尔值 `true` 或 `false`（最多 16 字节），然后关闭流。只有 `true` 表示批准。将 `network.allow_upstream_proxy` 设为 `false`，可在最终拨号时强制执行地址限制。默认情况下，代理可以从环境继承上游代理。在这种情况下，上游可能会再次解析该名称，并选择 Codex 无法检查的 IP。
 
-The answer covers the current TCP destination check. A CONNECT or SOCKS tunnel can carry
-many requests. UDP misses stay denied. The proxy sends no path, headers, body, or
-command identity and never saves a domain grant.
-An unavailable engine, invalid reply, 30-second timeout, or more than 32 pending checks
-denies the affected request. Without `--policy-socket`, misses stay denied.
+该答复涵盖当前的 TCP 目标检查。一个 CONNECT 或 SOCKS 隧道可以承载多个请求。UDP 未命中仍会被拒绝。代理不会发送路径、请求头、请求体或命令身份，也绝不会保存域名授权。引擎不可用、答复无效、30 秒超时，或待处理检查超过 32 个时，受影响的请求会被拒绝。没有 `--policy-socket` 时，未命中仍会被拒绝。
 
-#### Review individual HTTP requests
+#### 审查单个 HTTP 请求
 
-Add `--review-requests --ignore-proxy-env` to the strict policy socket command.
-Only a parsed HTTP request can be approved. A CONNECT miss by itself is denied.
-Explicit denials still win. On an eligible miss the proxy holds one request
-before upstream DNS, dialing, or credential substitution. Static allows retain
-their usual behavior. Direct transport is required. Opaque tunnels, upgrades,
-trailers, ambiguous paths, unsupported methods, and bodies over 16 MiB cannot
-escalate. The shared buffer budget limits concurrency. Body reads time out
-after 30 seconds.
+在严格策略套接字命令中添加 `--review-requests --ignore-proxy-env`。只有已解析的 HTTP 请求才能获得批准。单独的 CONNECT 未命中会被拒绝。显式拒绝仍然优先。遇到符合条件的未命中时，代理会在上游 DNS、拨号或凭据替换之前暂停一个请求。静态允许保持其通常行为。必须使用直接传输。不透明隧道、协议升级、trailer、有歧义的路径、不受支持的方法以及超过 16 MiB 的请求体都不能提交升级审查。共享缓冲区预算会限制并发。请求体读取在 30 秒后超时。
 
-The JSON line adds `protocol` and a `transaction` with `method`, `body_bytes`,
-`target_sha256`, `headers_sha256`, and `body_sha256`. The lower-case hex hashes
-cover the original path with query, parsed header fields, and untransformed body.
-Header fields are sorted by lower-case name with values in received order. Each
-name and value is prefixed by its byte length as a big-endian u64. The engine
-can recognize known inputs but cannot inspect their contents. Treat hashes as
-sensitive. Return the JSON string `"allow_once"` and close this stream to approve
-only that request. A boolean, malformed answer, timeout or disconnect denies it.
+该 JSON 行会增加 `protocol` 和 `transaction`，后者包含 `method`、`body_bytes`、`target_sha256`、`headers_sha256` 和 `body_sha256`。这些小写十六进制哈希涵盖带查询的原始路径、已解析的请求头字段以及未经转换的请求体。请求头字段按小写名称排序，值保持接收顺序。每个名称和值前面都加上其字节长度，以大端序 u64 表示。引擎可以识别已知输入，但无法检查其内容。请将哈希视为敏感信息。返回 JSON 字符串 `"allow_once"` 并关闭此流，即可仅批准该请求。布尔值、格式错误的答复、超时或断开连接都会拒绝该请求。
 
-For HTTPS misses, enable `network.mitm` and supply `--mitm-ca-certificate`
-and `--mitm-ca-key`. Only the public certificate belongs in the client's trust
-store. CONNECT starts a local TLS handshake. The proxy allows up to 32 pending
-review handshakes, each with a 10-second deadline. This deadline does not
-apply to established tunnels. Every inner request gets a fresh
-decision with `protocol: "https_connect"`, including repeats on the same tunnel.
-Without interception only plain HTTP misses can be reviewed.
+对于 HTTPS 未命中，请启用 `network.mitm`，并提供 `--mitm-ca-certificate` 和 `--mitm-ca-key`。只有公开证书应放入客户端的信任存储。CONNECT 会启动本地 TLS 握手。代理最多允许 32 个待处理的审查握手，每个握手的截止时间为 10 秒。此截止时间不适用于已建立的隧道。每个内部请求都会以 `protocol: "https_connect"` 获得一次新的决策，包括同一隧道上的重复请求。没有拦截时，只能审查明文 HTTP 未命中。
 
-### Run under a supervisor
+### 在监督进程下运行
 
-For a host supervisor, `--http-addr 127.0.0.1:0` and `--socks-addr 127.0.0.1:0`
-override only local listener addresses; the policy file is unchanged. Overrides must be
-loopback addresses. `--ready-file /run/proxy/generation-ready.json` atomically creates a
-new JSON file after listeners are reserved and started:
-`{"http_addr":"127.0.0.1:PORT","socks_addr":null}` (or the SOCKS address when enabled).
-Use a fresh path for each launch in a private supervisor directory. The workload must
-be unable to write or replace the file or any parent directory, or it can forge readiness.
-File permissions alone cannot protect the marker from a workload running as the same user.
-Monitor the process and close workload routing when it exits.
+对于宿主监督进程，`--http-addr 127.0.0.1:0` 和 `--socks-addr 127.0.0.1:0` 只覆盖本地监听地址；策略文件保持不变。覆盖值必须是环回地址。`--ready-file /run/proxy/generation-ready.json` 会在监听器完成预留并启动后，以原子方式创建一个新的 JSON 文件：`{"http_addr":"127.0.0.1:PORT","socks_addr":null}`（启用 SOCKS 时则为其地址）。每次启动都应在监督进程的私有目录中使用全新路径。工作负载必须无法写入或替换该文件及其任何父目录，否则它可以伪造就绪状态。如果工作负载以同一用户身份运行，仅靠文件权限无法保护该标记。请监控该进程，并在它退出时关闭工作负载路由。
 
-`--ignore-proxy-env` disables environment-selected upstream proxies without changing the
-resolved policy, including for intercepted HTTPS. This permits direct transport when the
-host has its own routing adapter and avoids accidentally looping through inherited proxy
-variables. `--mitm-ca-certificate PATH --mitm-ca-key PATH` selects host-owned CA material
-when the policy already enables interception. Both paths are required; keep the private
-key outside the workload. These runtime options do not widen domain or method permissions.
+`--ignore-proxy-env` 会禁用由环境选择的上游代理，而不改变解析后的策略，对被拦截的 HTTPS 同样有效。这样，当宿主有自己的路由适配器时可以使用直接传输，并避免因继承的代理变量而意外形成环路。当策略已启用拦截时，`--mitm-ca-certificate PATH --mitm-ca-key PATH` 会选择由宿主拥有的 CA 材料。两个路径都必须提供；请将私钥保存在工作负载之外。这些运行时选项不会放宽域名或方法权限。
 
-### 3) Point a client at it
+### 3) 让客户端指向代理
 
-For HTTP(S) traffic:
+对于 HTTP(S) 流量：
 
 ```bash
 export HTTP_PROXY="http://127.0.0.1:3128"
@@ -211,40 +150,33 @@ export WS_PROXY="http://127.0.0.1:3128"
 export WSS_PROXY="http://127.0.0.1:3128"
 ```
 
-For SOCKS5 traffic (when `enable_socks5 = true`):
+对于 SOCKS5 流量（当 `enable_socks5 = true` 时）：
 
 ```bash
 export ALL_PROXY="socks5h://127.0.0.1:8081"
 ```
 
-### 4) Understand blocks / debugging
+### 4) 理解阻止行为 / 调试
 
-When a request is blocked, the proxy responds with `403` and includes:
+请求被阻止时，代理会返回 `403`，并包含：
 
-- `x-proxy-error`: one of:
+- `x-proxy-error`：以下值之一：
   - `blocked-by-allowlist`
   - `blocked-by-denylist`
   - `blocked-by-method-policy`
   - `blocked-by-policy`
 
-In "limited" mode, only `GET`, `HEAD`, and `OPTIONS` are allowed. HTTPS `CONNECT` requests and
-HTTPS SOCKS5 TCP targets on `:443` require MITM to enforce limited-mode method policy; otherwise
-they are blocked. SOCKS5 UDP and non-HTTPS SOCKS5 TCP remain blocked in limited mode.
+在 "limited" 模式下，只允许 `GET`、`HEAD` 和 `OPTIONS`。HTTPS `CONNECT` 请求和 `:443` 上的 HTTPS SOCKS5 TCP 目标需要 MITM 才能强制执行 limited 模式的方法策略；否则会被阻止。SOCKS5 UDP 和非 HTTPS 的 SOCKS5 TCP 在 limited 模式下仍会被阻止。
 
-Websocket clients typically tunnel `wss://` through HTTPS `CONNECT`; those CONNECT targets still go
-through the same host allowlist/denylist checks.
+WebSocket 客户端通常通过 HTTPS `CONNECT` 为 `wss://` 建立隧道；这些 CONNECT 目标仍会经过相同的主机允许列表/拒绝列表检查。
 
-### Tool-call attribution on upstream requests
+### 上游请求的工具调用归属
 
-A managed executor can set `CODEX_TOOL_CALL_ATTRIBUTION_PROXY` to the HTTP(S) URL of an upstream
-proxy that consumes and strips `x-openai-internal-tool-call-id`. When that endpoint is selected,
-the execution-scoped proxy attaches the controller's tool-call ID to plaintext HTTP requests or
-the outer HTTPS CONNECT. Set this option in the executor process environment. Leaving it unset
-disables attribution. Direct destinations and other upstream proxies receive no attribution header.
+托管执行器可以将 `CODEX_TOOL_CALL_ATTRIBUTION_PROXY` 设为某个上游代理的 HTTP(S) URL，该代理会使用并剥离 `x-openai-internal-tool-call-id`。选中该端点时，执行作用域的代理会将控制器的工具调用 ID 附加到明文 HTTP 请求或外层 HTTPS CONNECT。请在执行器的进程环境中设置此选项。不设置则禁用归属。直连目标和其他上游代理不会收到归属请求头。
 
-## Library API
+## 库 API
 
-`codex-network-proxy` can be embedded as a library with a thin API:
+`codex-network-proxy` 可以作为库嵌入，其 API 很精简：
 
 ```rust
 use codex_network_proxy::{NetworkProxy, NetworkDecision, NetworkPolicyRequest};
@@ -269,173 +201,92 @@ let handle = proxy.run().await?;
 handle.shutdown().await?;
 ```
 
-When unix socket proxying is enabled (`unix_sockets` or
-`dangerously_allow_all_unix_sockets`), proxy bind overrides are still clamped to loopback to
-avoid turning the proxy into a remote bridge to local daemons.
+启用 unix 套接字代理时（`unix_sockets` 或 `dangerously_allow_all_unix_sockets`），代理绑定覆盖仍会限制为环回地址，以避免代理变成通往本地守护进程的远程桥接。
 
-### Policy hook (exec-policy mapping)
+### 策略 hook（exec-policy 映射）
 
-The proxy exposes a policy hook (`NetworkPolicyDecider`) that can override allowlist-only blocks.
-It receives `command` and `exec_policy_hint` fields when supplied by the embedding app. This lets
-core map exec approvals to network access, e.g. if a user already approved `curl *` for a session,
-the decider can auto-allow network requests originating from that command.
+代理公开了一个策略 hook（`NetworkPolicyDecider`），可以覆盖仅由允许列表导致的阻止。当嵌入应用提供 `command` 和 `exec_policy_hint` 字段时，它会收到这些字段。这使 core 能够将 exec 审批映射到网络访问，例如，如果用户已在某个会话中批准 `curl *`，决策器就可以自动允许源自该命令的网络请求。
 
-**Important:** Explicit deny rules still win. The decider only gets a chance to override
-`not_allowed` (allowlist misses), not `denied` or `not_allowed_local`.
+**重要：** 显式拒绝规则仍然优先。决策器只有机会覆盖 `not_allowed`（允许列表未命中），不能覆盖 `denied` 或 `not_allowed_local`。
 
-## OTEL Audit Events (embedded/managed)
+## OTEL 审计事件（嵌入式/托管）
 
-When `codex-network-proxy` is embedded in managed Codex runtime, policy decisions emit structured
-OTEL-compatible events with `target=codex_otel.network_proxy`.
+当 `codex-network-proxy` 嵌入托管 Codex 运行时时，策略决策会发出结构化的 OTEL 兼容事件，其中 `target=codex_otel.network_proxy`。
 
-Event name:
+事件名称：
 
 - `codex.network_proxy.policy_decision`
-  - emitted for each policy decision (`domain` and `non_domain`).
-  - `network.policy.scope = "domain"` for host-policy evaluations (`evaluate_host_policy`).
-  - `network.policy.scope = "non_domain"` for mode-guard/proxy-state checks (including unix-socket guard paths and unix-socket allow decisions).
+  - 针对每个策略决策发出（`domain` 和 `non_domain`）。
+  - `network.policy.scope = "domain"` 用于主机策略评估（`evaluate_host_policy`）。
+  - `network.policy.scope = "non_domain"` 用于模式守卫/代理状态检查（包括 unix 套接字守卫路径和 unix 套接字允许决策）。
 
-Common fields:
+通用字段：
 
 - `event.name`
-- `event.timestamp` (RFC3339 UTC, millisecond precision)
-- optional metadata:
+- `event.timestamp`（RFC3339 UTC，毫秒精度）
+- 可选元数据：
   - `conversation.id`
   - `app.version`
   - `user.account_id`
-- policy/network:
-  - `network.policy.scope` (`domain` or `non_domain`)
-  - `network.policy.decision` (`allow`, `deny`, or `ask`)
-  - `network.policy.source` (`baseline_policy`, `mode_guard`, `proxy_state`, `decider`)
+- 策略/网络：
+  - `network.policy.scope`（`domain` 或 `non_domain`）
+  - `network.policy.decision`（`allow`、`deny` 或 `ask`）
+  - `network.policy.source`（`baseline_policy`、`mode_guard`、`proxy_state`、`decider`）
   - `network.policy.reason`
   - `network.transport.protocol`
   - `server.address`
   - `server.port`
-  - `http.request.method` (defaults to `"none"` when absent)
-  - `client.address` (defaults to `"unknown"` when absent)
-  - `network.policy.override` (`true` only when decider-allow overrides baseline `not_allowed`)
+  - `http.request.method`（缺失时默认为 `"none"`）
+  - `client.address`（缺失时默认为 `"unknown"`）
+  - `network.policy.override`（仅当决策器的允许覆盖基线 `not_allowed` 时为 `true`）
 
-Unix-socket block-path audits use sentinel endpoint values:
+Unix 套接字阻止路径的审计使用哨兵端点值：
 
 - `server.address = "unix-socket"`
 - `server.port = 0`
 
-Audit events intentionally avoid logging full URL/path/query data.
+审计事件刻意避免记录完整的 URL/路径/查询数据。
 
-## Platform notes
+## 平台说明
 
-- Unix socket proxying via the `x-unix-socket` header is **macOS-only**; other platforms will
-  reject unix socket requests.
-- HTTPS tunneling uses rustls via Rama's `rama-tls-rustls`; this avoids BoringSSL/OpenSSL symbol
-  collisions in mixed TLS dependency graphs.
+- 通过 `x-unix-socket` 请求头进行 Unix 套接字代理**仅限 macOS**；其他平台会拒绝 unix 套接字请求。
+- HTTPS 隧道通过 Rama 的 `rama-tls-rustls` 使用 rustls；这可以避免在混合 TLS 依赖图中出现 BoringSSL/OpenSSL 符号冲突。
 
-## Security notes (important)
+## 安全说明（重要）
 
-This section documents the protections implemented by `codex-network-proxy`, and the boundaries of
-what it can reasonably guarantee.
+本节说明 `codex-network-proxy` 实现的保护措施，以及它能合理保证的边界。
 
-- Allowlist-first policy: if `domains` has no `allow` entries, requests are blocked until an allowlist is configured.
-- Domain patterns: exact hosts are supported, `*.example.com` matches subdomains only, and `**.example.com` matches the apex plus subdomains; the global `*` wildcard is only accepted when explicitly enabled for allowlist compilation and is otherwise rejected.
-- Within a domain pattern, `?` matches exactly one byte, including a dot. For example,
-  `api?.example.com` matches `api1.example.com`, but not `api.example.com` or `api12.example.com`.
-  It can be combined with `*`, `*.`, and `**.` in both allow and deny entries.
-  Matching uses UTF-8 bytes with ASCII case insensitivity; it does not convert between Unicode
-  domain names and IDNA/Punycode. Internationalized domains arriving as Punycode must be matched
-  using their Punycode spelling.
-- Deny wins: `domains` entries marked `deny` always override the allowlist.
-- Local/private network protection: when `allow_local_binding = false`, the proxy blocks loopback
-  and common private/link-local ranges. Explicit allowlisting of local IP literals (or `localhost`)
-  is required to permit them; hostnames that resolve to local/private IPs are still blocked even if
-  allowlisted (best-effort DNS lookup).
-- Limited mode enforcement:
-  - only `GET`, `HEAD`, and `OPTIONS` are allowed
-  - HTTPS `CONNECT` requests and HTTPS SOCKS5 TCP targets on `:443` require MITM so the proxy can
-    enforce limited-mode method policy; SOCKS5 UDP and non-HTTPS SOCKS5 TCP remain blocked
-- Listener safety defaults:
-  - the HTTP proxy listener clamps non-loopback binds unless explicitly enabled via
-    `dangerously_allow_non_loopback_proxy`
-- when unix socket proxying is enabled, all proxy listeners are forced to loopback to avoid turning the
-  proxy into a remote bridge into local daemons.
-- `dangerously_allow_all_unix_sockets = true` bypasses the unix socket allowlist entirely (still
-  macOS-only and absolute-path-only). Use only in tightly controlled environments.
-- `enabled` is enforced at runtime; when false the proxy no-ops and does not bind listeners.
-  Limitations:
+- 允许列表优先策略：如果 `domains` 没有 `allow` 条目，在配置允许列表之前，请求都会被阻止。
+- 域名模式：支持精确主机，`*.example.com` 仅匹配子域名，`**.example.com` 匹配顶点域名及其子域名；全局 `*` 通配符仅在为允许列表编译显式启用时才被接受，否则会被拒绝。
+- 在域名模式中，`?` 恰好匹配一个字节，包括点号。例如，`api?.example.com` 匹配 `api1.example.com`，但不匹配 `api.example.com` 或 `api12.example.com`。它可以在允许和拒绝条目中与 `*`、`*.` 和 `**.` 组合使用。匹配使用 UTF-8 字节，ASCII 不区分大小写；不会在 Unicode 域名与 IDNA/Punycode 之间转换。以 Punycode 形式到达的国际化域名必须使用其 Punycode 拼写进行匹配。
+- 拒绝优先：标记为 `deny` 的 `domains` 条目始终覆盖允许列表。
+- 本地/私有网络保护：当 `allow_local_binding = false` 时，代理会阻止环回地址以及常见的私有/链路本地地址段。必须将本地 IP 字面量（或 `localhost`）显式加入允许列表才能放行；解析到本地/私有 IP 的主机名即使在允许列表中也仍会被阻止（尽力而为的 DNS 查询）。
+- Limited 模式强制执行：
+  - 只允许 `GET`、`HEAD` 和 `OPTIONS`
+  - HTTPS `CONNECT` 请求和 `:443` 上的 HTTPS SOCKS5 TCP 目标需要 MITM，以便代理强制执行 limited 模式的方法策略；SOCKS5 UDP 和非 HTTPS 的 SOCKS5 TCP 仍会被阻止
+- 监听器安全默认值：
+  - 除非通过 `dangerously_allow_non_loopback_proxy` 显式启用，否则 HTTP 代理监听器会将非环回绑定限制为环回地址
+- 启用 unix 套接字代理时，所有代理监听器都会强制使用环回地址，以避免代理变成通往本地守护进程的远程桥接。
+- `dangerously_allow_all_unix_sockets = true` 会完全绕过 unix 套接字允许列表（仍仅限 macOS 且仅限绝对路径）。仅在严格受控的环境中使用。
+- `enabled` 在运行时强制执行；为 false 时，代理不执行任何操作，也不绑定监听器。
+  限制：
 
-- DNS rebinding is hard to fully prevent without pinning the resolved IP(s) all the way down to the
-  transport layer. If your threat model includes hostile DNS, enforce network egress at a lower
-  layer too (e.g., firewall / VPC / corporate proxy policies).
+- 如果不将解析出的 IP 一直固定到传输层，就很难完全防止 DNS 重绑定。如果你的威胁模型包括恶意 DNS，请同时在更低层强制执行网络出口控制（例如防火墙 / VPC / 企业代理策略）。
 
-### Native AWS signing and exact secret substitution
+### 原生 AWS 签名和精确机密替换
 
-A trusted `aws_sigv4` action pairs a `placeholder_access_key_id` with a real
-`access_key_id`, `secret_access_key`, and optional `session_token`. The latter
-three reference files or environment variables in the proxy process. Resolve them
-at startup and replace the proxy installation to rotate them.
+可信的 `aws_sigv4` 操作会将 `placeholder_access_key_id` 与真实的 `access_key_id`、`secret_access_key` 以及可选的 `session_token` 配对。后三者引用代理进程中的文件或环境变量。它们在启动时解析；要轮换它们，请替换代理安装实例。
 
-For local Codex, enable `credential_masking = true` under `[features]` in
-`config.toml` and set `placeholder_access_key_id = "CODEXMASKEDWORKSPACE"` on the
-proxy action. Local managed commands receive the dummy access key, secret and,
-for temporary credentials, session token in their standard AWS environment.
-An empty AWS environment selects a single configured pair. With multiple pairs,
-set `AWS_ACCESS_KEY_ID` to the intended placeholder. An unrelated access key or
-an explicit `AWS_PROFILE` keeps its own selection. Inherited copies of configured
-credentials are masked in child environment values and protected shell snapshots.
-File-backed credentials require filesystem permissions that prevent child access.
-The AWS CLI or SDK signs with the dummy secret. After the exact
-host, method and path hook authorizes the request, the proxy recognizes the
-placeholder in the SigV4 credential scope and re-signs for the configured HTTPS
-port (443 by default), region and service. The dummy ID selects the pair and is
-visible to the workload. Unsigned requests and requests using other credentials
-follow the ordinary network and hook policy with their original AWS identity.
-A matched placeholder with an invalid scope or unsupported signature is denied.
+对于本地 Codex，请在 `config.toml` 的 `[features]` 下启用 `credential_masking = true`，并在代理操作上设置 `placeholder_access_key_id = "CODEXMASKEDWORKSPACE"`。本地托管命令会在其标准 AWS 环境中收到虚拟的访问密钥和机密，对于临时凭据还会收到虚拟的会话令牌。AWS 环境为空时，会选择唯一配置的凭据对。有多个凭据对时，请将 `AWS_ACCESS_KEY_ID` 设为目标占位符。无关的访问密钥或显式的 `AWS_PROFILE` 会保持自身的选择。已配置凭据的继承副本会在子进程环境值和受保护的 shell 快照中被掩码。基于文件的凭据需要设置能阻止子进程访问的文件系统权限。AWS CLI 或 SDK 使用虚拟机密签名。在精确匹配主机、方法和路径的 hook 授权该请求后，代理会识别 SigV4 凭据范围中的占位符，并针对已配置的 HTTPS 端口（默认 443）、区域和服务重新签名。虚拟 ID 用于选择凭据对，并且对工作负载可见。未签名的请求和使用其他凭据的请求遵循普通的网络和 hook 策略，并保留其原始 AWS 身份。占位符匹配但范围无效或签名不受支持的请求会被拒绝。
 
-Re-signing preserves the client timestamp and signed headers and substitutes the
-real session token when configured. The AWS SDK signs the forwarded bytes after
-header mutations. Literal payloads use a 30-second deadline and an 8 MiB default
-buffer limit (16 MiB maximum). An explicit `UNSIGNED-PAYLOAD` streams without
-using the signing buffer. OpenSearch Serverless requires a literal payload hash.
-Masked presigned URLs, SigV4a, AWS signed streams and declared trailers are denied.
+重新签名会保留客户端时间戳和已签名的请求头，并在配置了真实会话令牌时替换为该令牌。AWS SDK 会在请求头变更之后对转发的字节签名。字面载荷使用 30 秒的截止时间和默认 8 MiB 的缓冲区限制（最大 16 MiB）。显式的 `UNSIGNED-PAYLOAD` 以流式传输，不使用签名缓冲区。OpenSearch Serverless 要求使用字面载荷哈希。经过掩码的预签名 URL、SigV4a、AWS 签名流以及声明的 trailer 会被拒绝。
 
-An injected header can additionally set `placeholder` to require one exact
-whole-header value before substituting the secret. Missing, mismatched, or
-duplicate values fail closed. This form requires HTTPS port 443 and cannot
-modify routing or framing headers. Resolved secret headers and signing headers
-are marked sensitive in diagnostics. Body substitution is available as `body_secret_substitution` with `replacements`
-(each containing an exact `placeholder` and a trusted `secret` source), `port`,
-and `max_body_bytes`. Markers must be opaque ASCII values of 16–256 bytes.
-Input and expanded output are bounded (8 MiB default, 16 MiB maximum), each
-resolved credential is capped at 64 KiB, and at most 65,536 occurrences may be
-replaced. Search work is capped at 256 MiB of worst-case byte comparisons;
-requests may exceed this limit before reaching the body-size limit.
-Compressed payloads, trailers, supplied payload-integrity headers, and AWS
-streaming signatures fail closed. Markers split across HTTP body chunks are
-supported; overlapping
-bindings or occurrences are rejected. Replacement is byte-exact and does not
-perform JSON/form escaping or regex interpretation. The caller must choose
-markers appropriate for the payload encoding. Content length is recomputed,
-and SigV4 runs after substitution so it hashes the actual transmitted body.
-At most one signing action and one body substitution action may match a request;
-combine body bindings in one action to avoid ambiguous transformation order.
+注入的请求头还可以设置 `placeholder`，要求在替换机密之前，整个请求头值与某一个值精确匹配。值缺失、不匹配或重复时，会失败即拒绝。此形式要求使用 HTTPS 端口 443，且不能修改路由或分帧请求头。解析后的机密请求头和签名请求头在诊断信息中会标记为敏感。请求体替换以 `body_secret_substitution` 的形式提供，包含 `replacements`（每项包含一个精确的 `placeholder` 和一个可信的 `secret` 来源）、`port` 和 `max_body_bytes`。标记必须是 16–256 字节的不透明 ASCII 值。输入和展开后的输出均有上限（默认 8 MiB，最大 16 MiB），每个解析后的凭据上限为 64 KiB，最多可替换 65,536 处。搜索工作量的上限为最坏情况下 256 MiB 的字节比较；请求可能在达到请求体大小限制之前就超出此上限。压缩载荷、trailer、随请求提供的载荷完整性请求头以及 AWS 流式签名都会失败即拒绝。支持跨 HTTP 请求体分块的标记；重叠的绑定或出现位置会被拒绝。替换精确到字节，不执行 JSON/表单转义，也不进行正则表达式解释。调用方必须选择适合载荷编码的标记。内容长度会重新计算，SigV4 在替换之后运行，因此它对实际传输的请求体计算哈希。每个请求最多可以匹配一个签名操作和一个请求体替换操作；请将请求体绑定合并到一个操作中，以避免转换顺序产生歧义。
 
-All native buffering stages share eight request slots, with a five-second bounded
-wait. Each lease follows the prepared body until consumed or dropped; the 16 MiB
-body cap bounds retained memory even when upstream connections are slow.
+所有原生缓冲阶段共享八个请求槽位，等待时间上限为五秒。每个租约都跟随已准备好的请求体，直到请求体被消费或丢弃；即使上游连接缓慢，16 MiB 的请求体上限也会限制所保留的内存。
 
-### Controller lifetime on Linux
+### Linux 上的控制器生命周期
 
-With `--strict --policy-socket PATH --policy-session`, omit `--config`. The first
-stream receives a four-byte big-endian length and at most 1 MiB of JSON
-`[strict_policy_json_string, managed_review_domains]`. Managed review selectors
-travel separately because ordinary JSON cannot grant or override them. The
-controller holds the stream open. The proxy watches it during startup and while
-serving requests. EOF, a read error or unexpected data cancels startup or stops
-the running proxy and its tunnels. There is no heartbeat. If the controller hangs
-or another process keeps its end open after a crash, statically allowed traffic
-can continue.
+使用 `--strict --policy-socket PATH --policy-session` 时，请省略 `--config`。第一个流会收到一个四字节大端序长度，以及最多 1 MiB 的 JSON `[strict_policy_json_string, managed_review_domains]`。托管审查选择器单独传递，因为普通 JSON 不能授予或覆盖它们。控制器会保持该流打开。代理在启动期间和处理请求时都会监视它。EOF、读取错误或意外数据会取消启动，或停止正在运行的代理及其隧道。没有心跳机制。如果控制器挂起，或另一个进程在控制器崩溃后仍保持其一端打开，静态允许的流量可以继续。
 
-The proxy can exit during a stalled readiness write. Use a fresh private directory
-for each launch and clean up any remaining files after the process exits.
-Further connections must have the same controller PID and add
-`protocol` (`http`, `https_connect`, or `socks5_tcp`) to the question.
-Use a new socket and process for each session. The server must authenticate
-the expected child before sending the policy or handling any questions.
+代理可能在就绪文件写入停滞期间退出。每次启动都应使用全新的私有目录，并在进程退出后清理所有残留文件。后续连接必须来自相同的控制器 PID，并在询问中增加 `protocol`（`http`、`https_connect` 或 `socks5_tcp`）。每个会话都应使用新的套接字和进程。服务器在发送策略或处理任何询问之前，必须对预期的子进程进行身份验证。

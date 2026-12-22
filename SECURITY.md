@@ -1,17 +1,17 @@
-# Security Policy
+# 安全政策
 
-Thank you for helping us keep Codex secure!
+感谢你帮助我们保障 Codex 的安全！
 
-## Reporting Security Issues
+## 报告安全问题
 
-The security is essential to OpenAI's mission. We appreciate the work of security researchers acting in good faith to identify and responsibly report potential vulnerabilities, helping us maintain strong privacy and security standards for our users and technology.
+安全对 OpenAI 的使命至关重要。我们感谢安全研究人员本着善意识别并负责任地报告潜在漏洞，帮助我们为用户和技术维持严格的隐私与安全标准。
 
-Our security program is managed through Bugcrowd, and we ask that any validated vulnerabilities be reported via the [Bugcrowd program](https://bugcrowd.com/engagements/openai).
+我们的安全计划通过 Bugcrowd 管理，任何经过验证的漏洞请通过 [Bugcrowd 计划](https://bugcrowd.com/engagements/openai)报告。
 
-## Vulnerability Disclosure Program
+## 漏洞披露计划
 
-Our Vulnerability Program Guidelines are defined on our [Bugcrowd program page](https://bugcrowd.com/engagements/openai).
+我们的漏洞计划准则见 [Bugcrowd 计划页面](https://bugcrowd.com/engagements/openai)。
 
-## How to operate CODEX safely
+## 如何安全地运行 CODEX
 
-For details on Codex security boundaries, including sandboxing, approvals, and network controls, see [Agent approvals & security](https://developers.openai.com/codex/agent-approvals-security).
+有关 Codex 安全边界的详细信息，包括沙箱、审批和网络控制，请参阅[智能体审批与安全](https://developers.openai.com/codex/agent-approvals-security)。

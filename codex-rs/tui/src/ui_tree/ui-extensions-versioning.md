@@ -1,33 +1,15 @@
-# UI extensions versioning
+# UI 扩展版本管理
 
-The UI tree renderer owns one integer version across extension points. Each
-client reports the version it can render. For example, statusline providers
-receive it in `app.ui_extensions_version`. The first GA version is 1.
+UI 树渲染器在所有扩展点上统一维护一个整数版本。每个客户端会报告自己能够渲染的版本。例如，状态栏提供方会在 `app.ui_extensions_version` 中收到该版本。首个 GA 版本为 1。
 
-The [manifest](ui-extensions-versioning.json) records the current version and
-the first version that supports each element, property, and named string value.
-A provider can use a feature when its entry is at or below the client version.
-Use the types for valid combinations. The manifest does not describe numeric
-limits, free-form strings, or layout behavior.
+[清单](ui-extensions-versioning.json)记录当前版本，以及首个支持各元素、属性和具名字符串值的版本。当某项特性的条目版本不高于客户端版本时，提供方就可以使用该特性。有效组合请以类型定义为准。清单不描述数值限制、自由格式字符串或布局行为。
 
-## Updating the rendering contract
+## 更新渲染契约
 
-1. Increment `UI_EXTENSIONS_VERSION` in [ui_tree.rs](../ui_tree.rs) once per
-   PR that adds capabilities. A version can also introduce new combinations
-   of existing properties without adding names. Keep earlier inputs working.
-2. Update the UI tree types and run `just write-ui-extensions-versioning`
-   from the repository root. Commit the generated files. The generator reads
-   the renderer version and TypeScript `Element` union exported by Rust.
-   The current manifest supplies the first versions of existing entries.
-3. If another PR changes the manifest first, take the target branch's manifest
-   as the starting point, bump the renderer version again and regenerate.
-   Git treats concurrent edits to the renderer manifest as a conflict.
-   To regenerate against the target after fetching it, use e.g.
-   `UI_EXTENSIONS_BASE=origin/main just write-ui-extensions-versioning`.
+1. 每个新增能力的 PR 都要将 [ui_tree.rs](../ui_tree.rs) 中的 `UI_EXTENSIONS_VERSION` 递增一次。一个版本也可以引入现有属性的新组合，而不新增名称。请保证先前的输入继续有效。
+2. 更新 UI 树类型，并在仓库根目录运行 `just write-ui-extensions-versioning`。提交生成的文件。生成器会读取渲染器版本以及 Rust 导出的 TypeScript `Element` 联合类型。现有条目的首个支持版本由当前清单提供。
+3. 如果另一个 PR 先更改了清单，请以目标分支的清单为起点，再次递增渲染器版本并重新生成。Git 会将对渲染器清单的并发编辑视为冲突。要在拉取目标分支后基于它重新生成，可使用例如 `UI_EXTENSIONS_BASE=origin/main just write-ui-extensions-versioning`。
 
-CI compares the proposed manifest with the merge target. Existing names must
-remain at their original versions. Every addition gets the new renderer
-version. CI also checks the bundled copy and TypeScript reference. Changes
-to valid combinations and rendering behavior need separate tests.
+CI 会将提议的清单与合并目标进行比较。现有名称必须保持其原始版本。每个新增项都采用新的渲染器版本。CI 还会检查随附副本和 TypeScript 参考。对有效组合和渲染行为的更改需要单独的测试。
 
-Versions advance independently of CLI releases. No release snapshot is needed.
+版本的推进独立于 CLI 发布。不需要发布快照。

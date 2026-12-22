@@ -1,37 +1,21 @@
-# Codex MCP runtime
+# Codex MCP 运行时
 
-This crate manages Codex's MCP connections, tool calls, and their captured authority.
+该 crate 管理 Codex 的 MCP 连接、工具调用，以及它们所捕获的授权。
 
-## Sandbox request metadata
+## 沙箱请求元数据
 
-An MCP server advertises the experimental `codex/sandbox-state` capability to
-receive sandbox metadata on tool calls. The deprecated capability name
-`codex/sandbox-state-meta` opts into the same contract during migration.
+MCP 服务器通过声明实验性能力 `codex/sandbox-state`，在工具调用时接收沙箱元数据。迁移期间，已弃用的能力名称 `codex/sandbox-state-meta` 同样表示选择加入这一约定。
 
-Codex supplies these entries in the request's `_meta` object:
+Codex 在请求的 `_meta` 对象中提供以下条目：
 
-| Key                        | Value                                                                                                                    |
-| -------------------------- | ------------------------------------------------------------------------------------------------------------------------ |
-| `codex/sandbox-state`      | Opaque policy to pass to `codex sandbox --sandbox-state-json`.                                                           |
-| `codex/sandbox-state-meta` | An identical copy of that policy under the deprecated name.                                                              |
-| `codex/sandbox-launcher`   | When available, an object with an absolute `codexExecutable` path to a verified full Codex CLI on the MCP server's host. |
+| 键                         | 值                                                                                                                 |
+| -------------------------- | ------------------------------------------------------------------------------------------------------------------ |
+| `codex/sandbox-state`      | 传递给 `codex sandbox --sandbox-state-json` 的不透明策略。                                                         |
+| `codex/sandbox-state-meta` | 以已弃用名称提供的同一策略的完全相同副本。                                                                         |
+| `codex/sandbox-launcher`   | 可用时为一个对象，其中 `codexExecutable` 是绝对路径，指向 MCP 服务器所在宿主上经过验证的完整 Codex CLI。           |
 
-Use the launcher path to invoke `sandbox --sandbox-state-json` with the entire
-state value serialized as one argument, followed by `--` and the command to run.
-The state contains neither launcher discovery data nor deprecation messages.
-Preserve unknown policy fields by forwarding the original value rather than
-deserializing and reconstructing it. The two state names are aliases, not separate
-policies; new consumers should prefer `codex/sandbox-state`.
+使用启动器路径调用 `sandbox --sandbox-state-json`，将整个状态值序列化为一个参数，后接 `--` 和要运行的命令。该状态既不包含启动器发现数据，也不包含弃用消息。请转发原始值以保留未知的策略字段，而不要反序列化后再重新构造。这两个状态名称是别名，而不是两份独立的策略；新的使用方应优先使用 `codex/sandbox-state`。
 
-Launcher metadata is currently available only for local stdio servers. An HTTP
-endpoint, including loopback, or a remote executor does not establish a shared
-filesystem with the harness. Codex omits the launcher when its path is unknown,
-not representable as UTF-8, or fails the cached capability probe. Absence does not
-authorize a PATH search or unsandboxed fallback. Servers that require a launcher
-must fail closed or require an explicit operator opt-out.
+启动器元数据目前仅对本地 stdio 服务器可用。HTTP 端点（包括回环地址）或远程执行器并不意味着与 harness 共享文件系统。当启动器路径未知、无法用 UTF-8 表示，或未通过已缓存的能力探测时，Codex 会省略启动器。缺少启动器并不授权进行 PATH 搜索或回退到无沙箱执行。需要启动器的服务器必须失败即拒绝，或要求运维人员明确选择退出。
 
-The state and launcher describe the issuing call. Retain both when starting a
-long-lived subprocess or caching policy-bound results; reject changed authority
-before reusing them. Tool arguments supplied by the model are not authority.
-See [`sandbox_metadata.rs`](src/sandbox_metadata.rs) for the wire types and
-[`binding.rs`](src/binding.rs) for execution-environment selection.
+状态和启动器描述的是发出它们的那次调用。启动长期运行的子进程或缓存受策略约束的结果时，请同时保留二者；复用之前，如果授权已发生变化，则应拒绝复用。由模型提供的工具参数不构成授权。线上传输类型见 [`sandbox_metadata.rs`](src/sandbox_metadata.rs)，执行环境的选择见 [`binding.rs`](src/binding.rs)。

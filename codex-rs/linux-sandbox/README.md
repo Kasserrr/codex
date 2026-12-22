@@ -1,112 +1,53 @@
 # codex-linux-sandbox
 
-This crate is responsible for producing:
+本 crate 负责产出：
 
-- a `codex-linux-sandbox` standalone executable for Linux that is bundled with the Node.js version of the Codex CLI
-- a lib crate that exposes the business logic of the executable as `run_main()` so that
-  - the `codex-exec` CLI can check if its arg0 is `codex-linux-sandbox` and, if so, execute as if it were `codex-linux-sandbox`
-  - this should also be true of the `codex` multitool CLI
+- 一个用于 Linux 的 `codex-linux-sandbox` 独立可执行文件，与 Node.js 版 Codex CLI 捆绑发布
+- 一个 lib crate，以 `run_main()` 的形式公开该可执行文件的业务逻辑，以便
+  - `codex-exec` CLI 可以检查其 arg0 是否为 `codex-linux-sandbox`，如果是，则以 `codex-linux-sandbox` 的方式执行
+  - `codex` 多功能工具 CLI 也应如此
 
-The helper uses bubblewrap for filesystem and namespace isolation, and seccomp
-for syscall filtering. `src/seccomp.rs` installs `PR_SET_NO_NEW_PRIVS` and the
-seccomp filters.
-`src/linux_run_main.rs` coordinates these stages through `LinuxSandboxCommand`.
-End-to-end coverage lives in `tests/suite/sandbox.rs` and the other suite modules.
+该辅助程序使用 bubblewrap 进行文件系统和命名空间隔离，使用 seccomp 进行系统调用过滤。`src/seccomp.rs` 设置 `PR_SET_NO_NEW_PRIVS` 并安装 seccomp 过滤器。`src/linux_run_main.rs` 通过 `LinuxSandboxCommand` 协调这些阶段。端到端测试覆盖位于 `tests/suite/sandbox.rs` 和其他套件模块中。
 
-### Transparent TCP
+<a id="transparent-tcp"></a>
+
+### 透明 TCP
 
 ```sh
 codex sandbox --transparent-tcp --permission-profile db -- psql -h pg.example
 ```
 
-The Rust sandbox helper includes the TCP stack. Codex starts it automatically.
-The Linux host needs distro `bwrap` on `PATH`, user and network namespaces, IPv6,
-and read/write access to `/dev/net/tun`.
-Use full managed SOCKS5 mode for native database ports. Transparent TCP uses
-PID isolation by default and also supports exec-server's
-`--linux-sandbox-pid-namespace=inherit` in dedicated environments.
-For proxy configuration, executor-wide capture and HTTP CONNECT routing, see the [exec-server setup](../exec-server/README.md#transparent-tcp).
+Rust 沙箱辅助程序包含 TCP 栈。Codex 会自动启动它。Linux 宿主需要在 `PATH` 中提供发行版的 `bwrap`，并具备用户和网络命名空间、IPv6，以及对 `/dev/net/tun` 的读写权限。对于原生数据库端口，请使用完整的托管 SOCKS5 模式。透明 TCP 默认使用 PID 隔离，在专用环境中也支持 exec-server 的 `--linux-sandbox-pid-namespace=inherit`。有关代理配置、执行器范围的捕获以及 HTTP CONNECT 路由，请参阅 [exec-server 设置](../exec-server/README.md#transparent-tcp)。
 
-The private DNS stub maps up to 8,192 names to stable addresses in `198.18.0.0/15`
-and `fdc0:de00::/96`. The relay sends the original name and port to the attributed proxy;
-literal addresses, including entries from a hosts file, are checked as IPs. Unknown
-synthetic addresses are rejected. Loopback stays local. Each bridge permits 128 concurrent
-connections. When the TCP stack is full, clients retry their opening SYN. The relay identifies each
-native socket by both endpoints and its inode in the private namespace TCP tables. Closing that
-socket cancels its pending approval connection, including when other clients use the same
-destination. A client that shuts down only its write side can still receive a reply. General UDP,
-QUIC, ICMP, legacy Landlock, and procfs fallback are outside this mode.
+私有 DNS stub 最多可将 8,192 个名称映射到 `198.18.0.0/15` 和 `fdc0:de00::/96` 中的稳定地址。中继将原始名称和端口发送给带归属信息的代理；字面地址（包括来自 hosts 文件的条目）按 IP 检查。未知的合成地址会被拒绝。环回流量保留在本地。每个桥接允许 128 个并发连接。TCP 栈已满时，客户端会重试其初始 SYN。中继通过两端端点以及套接字在私有命名空间 TCP 表中的 inode 来识别每个原生套接字。关闭该套接字会取消其待处理的审批连接，即使其他客户端正在使用同一目标也是如此。仅关闭写入端的客户端仍可接收回复。通用 UDP、QUIC、ICMP、旧版 Landlock 和 procfs 回退不在此模式的范围内。
 
-With PID isolation, the relay runs in the namespace's PID 1 process. When it
-exits, the kernel kills the remaining processes in the PID namespace.
-With PID inheritance, a supervisor runs the relay and the command as separate
-children. Cleanup depends on which process exits first.
+使用 PID 隔离时，中继在该命名空间的 PID 1 进程中运行。它退出时，内核会终止该 PID 命名空间中的其余进程。使用 PID 继承时，监督进程将中继和命令作为独立的子进程运行。清理方式取决于哪个进程先退出。
 
-- If the relay dies first, the supervisor sends `SIGKILL` to the command's
-  process group and the command itself. Descendants that left the group can
-  survive.
-- If the supervisor dies first, the relay and the command receive the
-  parent-death `SIGKILL`. Background descendants can survive even if they
-  stayed in the command's process group. This is an existing limitation of
-  inherited-PID mode when the launcher dies.
+- 如果中继先终止，监督进程会向命令的进程组以及命令本身发送 `SIGKILL`。已离开该组的后代进程可能继续存活。
+- 如果监督进程先终止，中继和命令会收到父进程死亡触发的 `SIGKILL`。后台后代进程即使仍在命令的进程组中，也可能继续存活。这是继承 PID 模式在启动器终止时的一项既有限制。
 
-With transparent TCP off, Codex prefers the first `bwrap` found on `PATH`
-outside the current working directory whenever it is available. If `bwrap` is
-present but too old to support
-`--argv0`, the helper keeps using system bubblewrap and switches to a
-no-`--argv0` compatibility path for the inner re-exec. If `bwrap` is missing,
-the helper falls back to the bundled `codex-resources/bwrap` binary shipped
-with Codex.
-Codex also surfaces a startup warning when `bwrap` is missing so users know it
-is falling back to the bundled helper. Codex surfaces the same startup warning
-path when bubblewrap cannot create user namespaces. WSL2 follows the normal
-Linux bubblewrap path. WSL1 is not supported for bubblewrap sandboxing because
-it cannot create the required user namespaces, so Codex rejects sandboxed shell
-commands that would enter the bubblewrap path.
+关闭透明 TCP 时，只要当前工作目录之外的 `PATH` 中有可用的 `bwrap`，Codex 就优先使用找到的第一个。如果 `bwrap` 存在但版本过旧、不支持 `--argv0`，辅助程序会继续使用系统 bubblewrap，并在内层重新执行时切换到不使用 `--argv0` 的兼容路径。如果缺少 `bwrap`，辅助程序会回退到随 Codex 一起发布的内置 `codex-resources/bwrap` 二进制文件。缺少 `bwrap` 时，Codex 还会显示启动警告，让用户知道它正在回退到内置辅助程序。当 bubblewrap 无法创建用户命名空间时，Codex 会通过同一启动警告路径发出提示。WSL2 遵循正常的 Linux bubblewrap 路径。WSL1 不支持 bubblewrap 沙箱，因为它无法创建所需的用户命名空间，所以 Codex 会拒绝将进入 bubblewrap 路径的沙箱化 shell 命令。
 
-**Current Behavior**
+**当前行为**
 
-- Legacy `sandbox_mode` configs remain supported and are converted to
-  `PermissionProfile` before sandbox execution.
-- Bubblewrap is the default filesystem sandbox.
-- If `bwrap` is present on `PATH` outside the current working directory, the
-  helper uses it.
-- If `bwrap` is present but too old to support `--argv0`, the helper uses a
-  no-`--argv0` compatibility path for the inner re-exec.
-- If `bwrap` is missing, the helper falls back to the bundled
-  `codex-resources/bwrap` path.
-- If `bwrap` is missing, Codex also surfaces a startup warning instead of
-  printing directly from the sandbox helper.
-- If bubblewrap cannot create user namespaces, Codex surfaces a startup warning
-  instead of waiting for a runtime sandbox failure.
-- WSL2 uses the normal Linux bubblewrap path.
-- WSL1 is not supported for bubblewrap sandboxing; Codex rejects sandboxed
-  shell commands that would require the bubblewrap path before invoking `bwrap`.
-- Filesystem-restricted execution requires bubblewrap. The legacy Landlock
-  option is rejected for these policies because it cannot isolate app-server
-  Unix sockets. Disable `features.use_legacy_landlock` when upgrading.
-- Bubblewrap preserves nested read-only and denied filesystem rules from
-  `PermissionProfile`.
-- Managed proxy routes require bubblewrap's network namespace, including when
-  `features.use_legacy_landlock` is set.
-- When bubblewrap is active, the helper applies `PR_SET_NO_NEW_PRIVS` and a
-  seccomp filter in-process after establishing the filesystem view. Restricted
-  network policies block network syscalls; filesystem-restricted policies with
-  otherwise unrestricted networking still block `AF_VSOCK` sockets. All filter
-  modes block `io_uring` to prevent bypassing socket-family restrictions.
-- When bubblewrap is active, the filesystem is read-only by default via `--ro-bind / /`.
-- When bubblewrap is active, writable roots are layered with `--bind <root> <root>`.
-- When bubblewrap is active, protected subpaths under writable roots (for
-  example `.git`,
-  resolved `gitdir:`, and `.codex`) are re-applied as read-only via `--ro-bind`.
-- When bubblewrap is active, overlapping split-policy
-  entries are applied in path-specificity order so narrower writable children
-  can reopen broader read-only or denied parents while narrower denied subpaths
-  still win. For example, `/repo = write`, `/repo/a = none`, `/repo/a/b = write`
-  keeps `/repo` writable, denies `/repo/a`, and reopens `/repo/a/b` as
-  writable again.
-- When bubblewrap is active, unreadable glob entries are expanded before
-  launching the sandbox and matching files are masked in bubblewrap:
+- 旧版 `sandbox_mode` 配置仍受支持，并会在沙箱执行前转换为 `PermissionProfile`。
+- Bubblewrap 是默认的文件系统沙箱。
+- 如果当前工作目录之外的 `PATH` 中存在 `bwrap`，辅助程序会使用它。
+- 如果 `bwrap` 存在但版本过旧、不支持 `--argv0`，辅助程序会在内层重新执行时使用不带 `--argv0` 的兼容路径。
+- 如果缺少 `bwrap`，辅助程序会回退到内置的 `codex-resources/bwrap` 路径。
+- 如果缺少 `bwrap`，Codex 还会显示启动警告，而不是由沙箱辅助程序直接打印。
+- 如果 bubblewrap 无法创建用户命名空间，Codex 会显示启动警告，而不是等到运行时出现沙箱失败。
+- WSL2 使用正常的 Linux bubblewrap 路径。
+- WSL1 不支持 bubblewrap 沙箱；对于需要 bubblewrap 路径的沙箱化 shell 命令，Codex 会在调用 `bwrap` 之前予以拒绝。
+- 受文件系统限制的执行需要 bubblewrap。对于这些策略，旧版 Landlock 选项会被拒绝，因为它无法隔离 app-server 的 Unix 套接字。升级时请禁用 `features.use_legacy_landlock`。
+- Bubblewrap 会保留 `PermissionProfile` 中嵌套的只读和拒绝文件系统规则。
+- 托管代理路由需要 bubblewrap 的网络命名空间，即使设置了 `features.use_legacy_landlock` 也是如此。
+- bubblewrap 处于活动状态时，辅助程序会在建立文件系统视图后，在进程内应用 `PR_SET_NO_NEW_PRIVS` 和 seccomp 过滤器。受限网络策略会阻止网络系统调用；受文件系统限制但网络在其他方面不受限的策略仍会阻止 `AF_VSOCK` 套接字。所有过滤模式都会阻止 `io_uring`，以防绕过套接字族限制。
+- bubblewrap 处于活动状态时，文件系统默认通过 `--ro-bind / /` 设为只读。
+- bubblewrap 处于活动状态时，可写根目录通过 `--bind <root> <root>` 叠加。
+- bubblewrap 处于活动状态时，可写根目录下受保护的子路径（例如 `.git`、解析后的 `gitdir:` 和 `.codex`）会通过 `--ro-bind` 重新设为只读。
+- bubblewrap 处于活动状态时，重叠的拆分策略条目按路径具体程度的顺序应用，因此范围更窄的可写子路径可以重新开放范围更宽的只读或拒绝父路径，而范围更窄的拒绝子路径仍然优先。例如，`/repo = write`、`/repo/a = none`、`/repo/a/b = write` 会保持 `/repo` 可写、拒绝 `/repo/a`，并将 `/repo/a/b` 重新开放为可写。
+- bubblewrap 处于活动状态时，不可读的 glob 条目会在启动沙箱前展开，匹配的文件会在 bubblewrap 中被遮蔽：
 
   ```text
   Prefer:   rg --files --hidden --no-ignore --glob <pattern> -- <search-root>
@@ -114,7 +55,7 @@ commands that would enter the bubblewrap path.
   Failure:  any other rg failure aborts sandbox construction
   ```
 
-  Users can cap the scan depth per permissions profile:
+  用户可以按权限配置限制扫描深度：
 
   ```toml
   [permissions.workspace.filesystem]
@@ -124,43 +65,14 @@ commands that would enter the bubblewrap path.
   "**/*.env" = "none"
   ```
 
-- When bubblewrap is active, symlink-in-path and non-existent protected paths inside
-  writable roots are blocked by mounting `/dev/null` on the symlink or first
-  missing component.
-- When bubblewrap is active, the helper explicitly isolates the user namespace via
-  `--unshare-user`. By default it also creates a PID namespace via `--unshare-pid`.
-- When bubblewrap is active and network is restricted without proxy routing, the helper also
-  isolates the network namespace via `--unshare-net`.
-- In managed proxy mode, the helper uses `--unshare-net` plus an internal
-  TCP->UDS->TCP routing bridge so tool traffic reaches only configured proxy
-  endpoints.
-- In managed proxy mode, after the bridge is live, seccomp allows IP sockets
-  inside the isolated network namespace and blocks new standalone `AF_UNIX`
-  sockets unless `dangerously_allow_all_unix_sockets` is granted. Unix socket
-  pairs remain allowed for communication between related processes.
-- When bubblewrap is active, it mounts a fresh `/proc` via `--proc /proc` by default.
-  Transparent TCP with PID isolation requires this mount and aborts the launch
-  if it fails. With PID inheritance it uses the existing `/proc` view and checks
-  that the relay can see socket identities before starting the command.
-  In other modes, if that mount is denied, it retains the inherited `/proc` and still creates a
-  PID namespace, preserving the existing fallback. `--no-proc` also retains the
-  inherited `/proc` without disabling PID isolation. In these cases, process IDs
-  inside the sandbox can differ from those exposed by `/proc`. Default invocations
-  send no new helper flags and remain compatible with older helpers.
-- Trusted provisioning of a dedicated environment can start
-  `codex exec-server --linux-sandbox-pid-namespace=inherit`. This startup-only
-  setting applies to both process and filesystem helpers; repository config and
-  command environment variables cannot enable it. The helper receives the new
-  `--inherit-pid-namespace` option, which requires an updated helper; deploy the
-  helper and startup flag together.
-  Inheritance reuses the caller's PID namespace and `/proc` together, omitting
-  `--unshare-pid` and `--as-pid-1`. This preserves process lookups but allows
-  sandboxed commands to signal other same-UID processes, including the executor.
-  With `:minimal`, the existing `/proc` is bound read-only, preserving its
-  container masks; explicit filesystem denials are applied afterward.
-  Filesystem, user, IPC, network, seccomp, and existing container `/proc` masks
-  remain in force. The default `isolate` mode retains PID isolation.
+- bubblewrap 处于活动状态时，对于可写根目录内路径中含符号链接的受保护路径以及不存在的受保护路径，会通过在该符号链接或第一个缺失的路径组成部分上挂载 `/dev/null` 来阻止访问。
+- bubblewrap 处于活动状态时，辅助程序通过 `--unshare-user` 显式隔离用户命名空间。默认情况下，它还会通过 `--unshare-pid` 创建 PID 命名空间。
+- bubblewrap 处于活动状态且网络受限、没有代理路由时，辅助程序还会通过 `--unshare-net` 隔离网络命名空间。
+- 在托管代理模式下，辅助程序使用 `--unshare-net` 以及内部的 TCP->UDS->TCP 路由桥接，使工具流量只能到达已配置的代理端点。
+- 在托管代理模式下，桥接就绪后，seccomp 允许在隔离的网络命名空间内使用 IP 套接字，并阻止新建独立的 `AF_UNIX` 套接字，除非授予了 `dangerously_allow_all_unix_sockets`。相关进程之间的通信仍允许使用 Unix 套接字对。
+- bubblewrap 处于活动状态时，默认通过 `--proc /proc` 挂载全新的 `/proc`。使用 PID 隔离的透明 TCP 需要此挂载，挂载失败时会中止启动。使用 PID 继承时，它使用现有的 `/proc` 视图，并在启动命令前检查中继能否看到套接字身份。在其他模式下，如果该挂载被拒绝，则保留继承的 `/proc`，但仍创建 PID 命名空间，从而保留现有的回退行为。`--no-proc` 同样保留继承的 `/proc`，且不会禁用 PID 隔离。在这些情况下，沙箱内的进程 ID 可能与 `/proc` 所显示的不同。默认调用不会发送新的辅助程序标志，因此仍与较旧的辅助程序兼容。
+- 专用环境的可信预配流程可以启动 `codex exec-server --linux-sandbox-pid-namespace=inherit`。这项仅限启动时的设置同时适用于进程辅助程序和文件系统辅助程序；仓库配置和命令环境变量无法启用它。辅助程序会收到新的 `--inherit-pid-namespace` 选项，这需要更新后的辅助程序；请将辅助程序和启动标志一起部署。继承会同时复用调用方的 PID 命名空间和 `/proc`，并省略 `--unshare-pid` 和 `--as-pid-1`。这会保留进程查找能力，但允许沙箱化命令向其他相同 UID 的进程（包括执行器）发送信号。使用 `:minimal` 时，现有的 `/proc` 以只读方式绑定，保留其容器遮蔽；显式的文件系统拒绝规则随后应用。文件系统、用户、IPC、网络、seccomp 以及现有的容器 `/proc` 遮蔽仍然有效。默认的 `isolate` 模式保留 PID 隔离。
 
-**Notes**
+**说明**
 
-- The CLI surface is `codex sandbox`; the host OS selects the sandbox backend.
+- CLI 入口是 `codex sandbox`；由宿主操作系统选择沙箱后端。

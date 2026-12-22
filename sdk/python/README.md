@@ -1,20 +1,18 @@
 # OpenAI Codex Python SDK
 
-Build Python applications that start Codex threads, run turns, stream progress,
-and control workspace access.
+构建能够启动 Codex 线程、运行回合、流式接收进度并控制工作区访问权限的 Python 应用。
 
-## Install
+## 安装
 
-Install the SDK:
+安装 SDK：
 
 ```bash
 pip install openai-codex
 ```
 
-## Quickstart
+## 快速开始
 
-The SDK reuses your existing Codex authentication when one is already
-available:
+如果已有可用的 Codex 身份验证，SDK 会直接复用：
 
 ```python
 from openai_codex import Codex
@@ -25,13 +23,11 @@ with Codex() as codex:
     print(result.final_response)
 ```
 
-`thread.run(...)` returns a `TurnResult` containing the final response,
-collected items, and token usage.
+`thread.run(...)` 返回一个 `TurnResult`，其中包含最终响应、收集到的条目和 token 用量。
 
-## Authentication
+## 身份验证
 
-Existing Codex authentication is reused automatically. To start ChatGPT
-browser login explicitly:
+现有的 Codex 身份验证会自动复用。要显式启动 ChatGPT 浏览器登录：
 
 ```python
 from openai_codex import Codex
@@ -42,7 +38,7 @@ with Codex() as codex:
     print(login.wait().success)
 ```
 
-For device-code login:
+使用设备代码登录：
 
 ```python
 with Codex() as codex:
@@ -51,25 +47,23 @@ with Codex() as codex:
     login.wait()
 ```
 
-For API-key login:
+使用 API 密钥登录：
 
 ```python
 with Codex() as codex:
     codex.login_api_key("sk-...")
 ```
 
-## Built-In Help
+## 内置帮助
 
-Use Python's standard `help(openai_codex)`, `help(Codex)`, or
-`python -m pydoc openai_codex` documentation tools.
+使用 Python 标准的 `help(openai_codex)`、`help(Codex)` 或 `python -m pydoc openai_codex` 文档工具。
 
-## Documentation
+## 文档
 
-- [Getting started](https://github.com/openai/codex/blob/main/sdk/python/docs/getting-started.md)
-- [API reference](https://github.com/openai/codex/blob/main/sdk/python/docs/api-reference.md)
-- [Untrusted external messages](https://github.com/openai/codex/blob/main/sdk/python/docs/api-reference.md#externalmessage)
-- [FAQ](https://github.com/openai/codex/blob/main/sdk/python/docs/faq.md)
-- [Examples](https://github.com/openai/codex/blob/main/sdk/python/examples/README.md)
+- [入门指南](https://github.com/openai/codex/blob/main/sdk/python/docs/getting-started.md)
+- [API 参考](https://github.com/openai/codex/blob/main/sdk/python/docs/api-reference.md)
+- [不受信任的外部消息](https://github.com/openai/codex/blob/main/sdk/python/docs/api-reference.md#externalmessage)
+- [常见问题](https://github.com/openai/codex/blob/main/sdk/python/docs/faq.md)
+- [示例](https://github.com/openai/codex/blob/main/sdk/python/examples/README.md)
 
-The package is licensed under the
-[repository Apache License 2.0](https://github.com/openai/codex/blob/main/LICENSE).
+该包采用[仓库的 Apache License 2.0](https://github.com/openai/codex/blob/main/LICENSE) 授权。

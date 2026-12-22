@@ -1,45 +1,38 @@
-# FAQ
+# 常见问题
 
-## Is the Python SDK stable?
+## Python SDK 是否稳定？
 
-`openai-codex` publishes stable releases. Install the latest one with
-`pip install openai-codex`.
+`openai-codex` 会发布稳定版本。使用 `pip install openai-codex` 安装最新稳定版本。
 
-## Why does the SDK install a runtime package?
+## SDK 为什么要安装运行时包？
 
-Stable CLI releases publish the SDK with the same version and an exact runtime
-pin. CLI prereleases do not trigger Python package publishing. Independent SDK
-beta releases can still be published manually with a different version number,
-but must pin a compatible runtime. The dependency is installed automatically.
-See [Python SDK releases](../RELEASING.md) for publishing and retry instructions.
+稳定的 CLI 发布会以相同版本发布 SDK，并精确固定运行时版本。CLI 预发布版本不会触发 Python 包发布。独立的 SDK beta 版本仍可使用不同的版本号手动发布，但必须固定一个兼容的运行时。该依赖会自动安装。发布和重试说明请参阅 [Python SDK 发布](../RELEASING.md)。
 
-## Thread vs turn
+## 线程与回合
 
-- A `Thread` is conversation state.
-- A `Turn` is one model execution inside that thread.
-- Multi-turn chat means multiple turns on the same `Thread`.
+- `Thread` 是会话状态。
+- `Turn` 是该线程内的一次模型执行。
+- 多回合聊天是指在同一个 `Thread` 上进行多个回合。
 
-## `run()` vs `stream()`
+## `run()` 与 `stream()`
 
-- `Thread.run(...)` starts a turn and returns `TurnResult`.
-- `TurnHandle.run()` / `AsyncTurnHandle.run()` consumes events for an existing turn handle and returns the same `TurnResult` shape.
-- `TurnHandle.stream()` / `AsyncTurnHandle.stream()` yields raw notifications (`Notification`) so you can react event-by-event.
+- `Thread.run(...)` 启动一个回合并返回 `TurnResult`。
+- `TurnHandle.run()` / `AsyncTurnHandle.run()` 消费现有回合句柄的事件，并返回相同的 `TurnResult` 结构。
+- `TurnHandle.stream()` / `AsyncTurnHandle.stream()` 产出原始通知（`Notification`），使你可以逐个事件作出响应。
 
-Choose `run()` for most apps. Choose `stream()` for progress UIs, custom timeout logic, or custom parsing.
+大多数应用选择 `run()`。进度 UI、自定义超时逻辑或自定义解析选择 `stream()`。
 
-## Sync vs async clients
+## 同步与异步客户端
 
-- `Codex` is the sync public API.
-- `AsyncCodex` is an async replica of the same public API shape.
-- Prefer `async with AsyncCodex()` for async code. It is the standard path for
-  explicit startup/shutdown, and `AsyncCodex` initializes lazily on context
-  entry or first awaited API use.
+- `Codex` 是同步公共 API。
+- `AsyncCodex` 是相同公共 API 结构的异步版本。
+- 异步代码优先使用 `async with AsyncCodex()`。这是显式启动/关闭的标准方式，`AsyncCodex` 会在进入上下文或首次 await API 调用时延迟初始化。
 
-If your app is not already async, stay with `Codex`.
+如果你的应用本身不是异步的，请继续使用 `Codex`。
 
-## How do I pass untrusted external content?
+## 如何传递不受信任的外部内容？
 
-Use `ExternalMessage` for messages from other agents, tools, or applications:
+对于来自其他智能体、工具或应用程序的消息，请使用 `ExternalMessage`：
 
 ```python
 from openai_codex import ExternalMessage
@@ -51,53 +44,35 @@ result = thread.run(ExternalMessage(
 ))
 ```
 
-The content has tool-level authority, below user and developer instructions.
-It does not authorize actions or approve requests. Establish the user's task
-separately and keep the thread's sandbox and approval policies in place.
-Plain strings and `TextInput` represent user input.
+该内容具有工具级权限，低于用户指令和开发者指令。它不会授权操作，也不会批准请求。请单独确立用户的任务，并保持线程的沙箱和审批策略不变。普通字符串和 `TextInput` 表示用户输入。
 
-An external message starts a turn or joins an active regular turn and is
-preserved in history. Pass it as the entire input to `thread.run(...)` or
-`thread.turn(...)`; the async methods accept the same object. See the
-[API reference](api-reference.md#externalmessage) and
-[runnable example](../examples/16_external_message).
+外部消息会启动一个回合，或加入活动的常规回合，并保留在历史记录中。请将其作为全部输入传给 `thread.run(...)` 或 `thread.turn(...)`；异步方法接受相同的对象。请参阅 [API 参考](api-reference.md#externalmessage)和[可运行示例](../examples/16_external_message)。
 
-External messages and the new `include_turns`, `turn_service_tier`, and `source`
-options require CLI 0.151.0 or newer. If a custom executable is too old, the SDK
-raises `CodexError` before sending the request. Upgrade that executable or use
-the runtime installed with a matching SDK release.
+外部消息以及新的 `include_turns`、`turn_service_tier` 和 `source` 选项需要 CLI 0.151.0 或更高版本。如果自定义可执行文件过旧，SDK 会在发送请求之前引发 `CodexError`。请升级该可执行文件，或使用随匹配的 SDK 版本安装的运行时。
 
-## Does `include_turns=False` remove the conversation's context?
+## `include_turns=False` 会移除会话的上下文吗？
 
-No. On `thread_resume(...)` and `thread_fork(...)`, it only skips loading turn
-history into the server's response. Omitting it preserves the server's
-existing default. Retrieve saved history with `thread.read(include_turns=True)`.
+不会。在 `thread_resume(...)` 和 `thread_fork(...)` 上，它只是跳过将回合历史加载到服务器响应中。省略它会保留服务器的现有默认行为。可使用 `thread.read(include_turns=True)` 获取已保存的历史。
 
-## How do I change the service tier for just one turn?
+## 如何只更改一个回合的服务层级？
 
-Pass `turn_service_tier=` to `thread.run(...)` or `thread.turn(...)`.
-`None` inherits the thread setting, and `"default"` selects standard speed.
-The override applies only when starting a new turn. Use `service_tier=` when
-you want to change the thread's setting for subsequent turns too.
+将 `turn_service_tier=` 传给 `thread.run(...)` 或 `thread.turn(...)`。`None` 继承线程设置，`"default"` 选择标准速度。该覆盖仅在启动新回合时适用。如果你还想更改线程对后续回合的设置，请使用 `service_tier=`。
 
-`source=` on those methods only labels what initiated the turn. It does not
-schedule work or grant authority, and it is ignored when joining an active turn.
+这些方法上的 `source=` 只标记该回合由什么发起。它不会调度工作，也不会授予权限，并且在加入活动回合时会被忽略。
 
-## How do I log in?
+## 如何登录？
 
-- `login_api_key(...)` authenticates immediately with an API key.
-- `login_chatgpt()` starts browser login and returns a handle with `auth_url`.
-- `login_chatgpt_device_code()` starts device-code login and returns a handle
-  with `verification_url` and `user_code`.
-- Interactive handles expose `wait()` for the matching
-  `account/login/completed` notification and `cancel()` to stop that attempt.
-- `account()` reads the current account state, and `logout()` clears it.
+- `login_api_key(...)` 使用 API 密钥立即进行身份验证。
+- `login_chatgpt()` 启动浏览器登录，并返回带有 `auth_url` 的句柄。
+- `login_chatgpt_device_code()` 启动设备代码登录，并返回带有 `verification_url` 和 `user_code` 的句柄。
+- 交互式句柄提供 `wait()` 用于等待匹配的 `account/login/completed` 通知，并提供 `cancel()` 用于停止该次尝试。
+- `account()` 读取当前账户状态，`logout()` 清除该状态。
 
-## Public kwargs are snake_case
+## 公共 kwargs 使用 snake_case
 
-Public API keyword names are snake_case. The SDK still maps them to wire camelCase under the hood.
+公共 API 的关键字名称使用 snake_case。SDK 在底层仍会将其映射为传输格式的 camelCase。
 
-If you are migrating older code, update these names:
+如果你正在迁移旧代码，请更新以下名称：
 
 - `approvalPolicy` -> `approval_policy`
 - `baseInstructions` -> `base_instructions`
@@ -108,9 +83,9 @@ If you are migrating older code, update these names:
 - `sourceKinds` -> `source_kinds`
 - `outputSchema` -> `output_schema`
 
-## How do I choose sandbox access?
+## 如何选择沙箱访问权限？
 
-Use the same `sandbox=` keyword for threads and turns:
+对线程和回合使用相同的 `sandbox=` 关键字：
 
 ```python
 from openai_codex import Sandbox
@@ -119,51 +94,49 @@ thread = codex.thread_start(sandbox=Sandbox.workspace_write)
 result = thread.run("Review only.", sandbox=Sandbox.read_only)
 ```
 
-The presets are:
+预设如下：
 
-- `Sandbox.read_only`: read files without allowing writes.
-- `Sandbox.workspace_write`: the normal default for projects with a recorded trust decision; read files and write inside the workspace and configured writable roots.
-- `Sandbox.full_access`: run without filesystem access restrictions.
+- `Sandbox.read_only`：读取文件，不允许写入。
+- `Sandbox.workspace_write`：已记录信任决定的项目的常规默认值；可读取文件，并可在工作区和配置的可写根目录内写入。
+- `Sandbox.full_access`：运行时不受文件系统访问限制。
 
-When `sandbox=` is omitted, Codex uses its configured default. A turn
-sandbox override applies to that turn and subsequent turns.
+省略 `sandbox=` 时，Codex 使用其配置的默认值。回合沙箱覆盖适用于该回合及后续回合。
 
-## Why only `thread_start(...)` and `thread_resume(...)`?
+## 为什么只有 `thread_start(...)` 和 `thread_resume(...)`？
 
-The public API keeps only explicit lifecycle calls:
+公共 API 只保留显式的生命周期调用：
 
-- `thread_start(...)` to create new threads
-- `thread_resume(thread_id, ...)` to continue existing threads
+- `thread_start(...)` 用于创建新线程
+- `thread_resume(thread_id, ...)` 用于继续现有线程
 
-This avoids duplicate ways to do the same operation and keeps behavior explicit.
+这避免了用重复的方式执行同一操作，并使行为保持明确。
 
-## Why does constructor fail?
+## 为什么构造函数会失败？
 
-`Codex()` is eager: it starts transport and calls `initialize` in `__init__`.
+`Codex()` 是立即初始化的：它在 `__init__` 中启动传输并调用 `initialize`。
 
-Common causes:
+常见原因：
 
-- installation is incomplete and the pinned `openai-codex-cli-bin` dependency is missing
-- local `codex_bin` override points to a missing file
-- a custom local Codex executable does not support the SDK operation being used
+- 安装不完整，缺少固定版本的 `openai-codex-cli-bin` 依赖
+- 本地 `codex_bin` 覆盖项指向不存在的文件
+- 自定义的本地 Codex 可执行文件不支持正在使用的 SDK 操作
 
-## Why does a turn "hang"?
+## 为什么回合会“挂起”？
 
-A turn is complete only when `turn/completed` arrives for that turn ID.
+只有当该回合 ID 对应的 `turn/completed` 到达时，回合才算完成。
 
-- `run()` waits for this automatically.
-- With `stream()`, keep consuming notifications until completion.
+- `run()` 会自动等待该通知。
+- 使用 `stream()` 时，请持续消费通知直到完成。
 
-## How do I retry safely?
+## 如何安全地重试？
 
-Use `retry_on_overload(...)` for transient overload failures (`ServerBusyError`).
+对于暂时性过载失败（`ServerBusyError`），请使用 `retry_on_overload(...)`。
 
-Do not blindly retry all errors. For `InvalidParamsError` or
-`MethodNotFoundError`, fix the input or use the runtime pinned by the SDK.
+不要盲目重试所有错误。对于 `InvalidParamsError` 或 `MethodNotFoundError`，请修正输入，或使用 SDK 固定的运行时。
 
-## Common pitfalls
+## 常见陷阱
 
-- Starting a new thread for every prompt when you wanted continuity.
-- Forgetting to `close()` (or not using context managers).
-- Reading `Turn.items` from live start/completed payloads instead of using `TurnResult.items`.
-- Mixing SDK input classes with raw dicts incorrectly.
+- 希望保持连续性，却为每个提示词启动新线程。
+- 忘记调用 `close()`（或未使用上下文管理器）。
+- 从实时的 start/completed 载荷中读取 `Turn.items`，而不是使用 `TurnResult.items`。
+- 错误地混用 SDK 输入类和原始字典。

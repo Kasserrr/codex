@@ -1,3 +1,3 @@
-# Tests
+# 测试
 
-Do not use timeouts or sleeps to synchronize tests. Wait for explicit signals or observable state; let the test runner enforce test-case timeouts.
+不要使用超时或 sleep 来同步测试。应等待明确的信号或可观察的状态；测试用例的超时交由测试运行器强制执行。

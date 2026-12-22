@@ -1,157 +1,127 @@
-# Memories
+# 记忆
 
-This directory owns reusable memory crates and the memory pipeline documentation.
+本目录包含可复用的记忆 crate 以及记忆流水线文档。
 
-Runtime orchestration for Phase 1 and Phase 2 still lives in `codex-core` under
-`codex-rs/core/src/memories/`.
+第 1 阶段（Phase 1）和第 2 阶段（Phase 2）的运行时编排仍位于 `codex-core` 的 `codex-rs/core/src/memories/` 下。
 
-## Crates
+## Crate
 
-- `codex-rs/memories/read` (`codex-memories-read`) owns the read path:
-  memory developer-instruction injection, memory citation parsing, and
-  read-usage telemetry classification.
-- `codex-rs/memories/write` (`codex-memories-write`) owns the write path:
-  Phase 1 and Phase 2 prompt rendering, filesystem artifact helpers,
-  workspace diff helpers, and extension resource pruning.
+- `codex-rs/memories/read`（`codex-memories-read`）负责读取路径：记忆开发者指令注入、记忆引用解析，以及读取使用情况的遥测分类。
+- `codex-rs/memories/write`（`codex-memories-write`）负责写入路径：第 1 阶段和第 2 阶段的提示词渲染、文件系统产物辅助代码、工作区 diff 辅助代码，以及扩展资源清理。
 
-## Prompt Templates
+## 提示词模板
 
-Memory prompt templates live with the crate that uses them:
+记忆提示词模板与使用它们的 crate 放在一起：
 
-- The undated template files are the canonical latest versions used at runtime:
+- 不带日期的模板文件是运行时使用的权威最新版本：
   - `read/templates/memories/read_path.md`
   - `write/templates/memories/stage_one_system.md`
   - `write/templates/memories/stage_one_input.md`
   - `write/templates/memories/consolidation.md`
-- In `codex`, edit those undated template files in place.
-- The dated snapshot-copy workflow is used in the separate `openai/project/agent_memory/write` harness repo, not here.
+- 在 `codex` 中，请直接原地编辑这些不带日期的模板文件。
+- 带日期的快照副本工作流用于单独的 `openai/project/agent_memory/write` harness 仓库，而不是这里。
 
-## When it runs
+## 何时运行
 
-The pipeline is triggered when a root session starts, and only if:
+流水线在根会话启动时触发，且仅当满足以下条件时才会触发：
 
-- the session is not ephemeral
-- the memory feature is enabled
-- the session is not a sub-agent session
-- the state DB is available
+- 会话不是临时会话
+- 记忆功能已启用
+- 会话不是子智能体会话
+- 状态数据库可用
 
-It runs asynchronously in the background and executes two phases in order: Phase 1, then Phase 2.
+它在后台异步运行，并按顺序执行两个阶段：先是第 1 阶段，然后是第 2 阶段。
 
-## Phase 1: Rollout Extraction (per-thread)
+## 第 1 阶段：rollout 提取（按线程）
 
-Phase 1 finds recent eligible rollouts and extracts a structured memory from each one.
+第 1 阶段会查找近期符合条件的 rollout，并从每个 rollout 中提取一条结构化记忆。
 
-Eligible rollouts are selected from the state DB using startup claim rules. In practice this means
-the pipeline only considers rollouts that are:
+符合条件的 rollout 依据启动认领规则从状态数据库中选出。实际上，这意味着流水线只考虑满足以下条件的 rollout：
 
-- from allowed interactive session sources
-- within the configured age window
-- idle long enough (to avoid summarizing still-active/fresh rollouts)
-- not already owned by another in-flight phase-1 worker
-- within startup scan/claim limits (bounded work per startup)
+- 来自允许的交互式会话来源
+- 处于配置的时间窗口之内
+- 空闲时间足够长（避免对仍然活跃/刚产生的 rollout 做摘要）
+- 尚未被其他正在进行的第 1 阶段 worker 占有
+- 处于启动扫描/认领限额之内（每次启动的工作量有上限）
 
-What it does:
+它执行的工作：
 
-- claims a bounded set of rollout jobs from the state DB (startup claim)
-- filters rollout content down to memory-relevant response items
-- sends each rollout to a model (in parallel, with a concurrency cap)
-- expects structured output containing:
-  - a detailed `raw_memory`
-  - a compact `rollout_summary`
-  - an optional `rollout_slug`
-- redacts secrets from the generated memory fields
-- stores successful outputs back into the state DB as stage-1 outputs
+- 从状态数据库认领一组数量有限的 rollout 作业（启动认领）
+- 将 rollout 内容过滤为只含与记忆相关的响应条目
+- 将每个 rollout 发送给模型（并行执行，有并发上限）
+- 期望得到包含以下内容的结构化输出：
+  - 详细的 `raw_memory`
+  - 紧凑的 `rollout_summary`
+  - 可选的 `rollout_slug`
+- 对生成的记忆字段中的机密信息进行脱敏
+- 将成功的输出作为第 1 阶段（stage-1）输出存回状态数据库
 
-Concurrency / coordination:
+并发 / 协调：
 
-- Phase 1 runs multiple extraction jobs in parallel (with a fixed concurrency cap) so startup memory generation can process several rollouts at once.
-- Each job is leased/claimed in the state DB before processing, which prevents duplicate work across concurrent workers/startups.
-- Failed jobs are marked with retry backoff, so they are retried later instead of hot-looping.
+- 第 1 阶段并行运行多个提取作业（有固定的并发上限），因此启动时的记忆生成可以一次处理多个 rollout。
+- 每个作业在处理前都会在状态数据库中被租用/认领，从而避免并发 worker/启动之间重复工作。
+- 失败的作业会标记重试退避，因此会在稍后重试，而不是陷入高频循环。
 
-Job outcomes:
+作业结果：
 
-- `succeeded` (memory produced)
-- `succeeded_no_output` (valid run but nothing useful generated)
-- `failed` (with retry backoff/lease handling in DB)
+- `succeeded`（已产生记忆）
+- `succeeded_no_output`（运行有效，但没有生成有用内容）
+- `failed`（在数据库中进行重试退避/租约处理）
 
-Phase 1 is the stage that turns individual rollouts into DB-backed memory records.
+第 1 阶段负责将单个 rollout 转化为由数据库支持的记忆记录。
 
-## Phase 2: Global Consolidation
+## 第 2 阶段：全局整合
 
-Phase 2 consolidates the latest stage-1 outputs into the filesystem memory artifacts and then runs a dedicated consolidation agent.
+第 2 阶段将最新的 stage-1 输出整合到文件系统记忆产物中，然后运行一个专用的整合智能体。
 
-What it does:
+它执行的工作：
 
-- claims a single global phase-2 lock before touching the memories root (so only one consolidation
-  inspects or mutates the workspace at a time)
-- loads a bounded set of stage-1 outputs from the state DB using phase-2
-  selection rules:
-  - ignores memories whose `last_usage` falls outside the configured
-    `max_unused_days` window
-  - for memories with no `last_usage`, falls back to `generated_at` so fresh
-    never-used memories can still be selected
-  - ranks eligible memories by `usage_count` first, then by the most recent
-    `last_usage` / `generated_at`
-- computes a completion watermark from the claimed watermark + newest input timestamps
-- syncs local memory artifacts under the memories root:
-  - `raw_memories.md` (merged raw memories, stable ascending thread-id order)
-  - `rollout_summaries/` (one summary file per selected rollout)
-- keeps the memories root itself as a git-baseline directory, initialized under
-  `~/.codex/memories/.git` by `codex-git-utils`
-- prunes stale rollout summaries that are no longer selected
-- prunes memory extension resource files older than the extension retention
-  window, so cleanup appears in the workspace diff
-- writes `phase2_workspace_diff.md` in the memories root with the git-style diff
-  from the previous successful Phase 2 baseline to the current worktree
-- if the memory workspace has no changes after artifact sync/pruning, marks the
-  job successful and exits
+- 在触碰记忆根目录之前认领唯一的全局第 2 阶段锁（因此同一时间只有一个整合过程会检查或修改工作区）
+- 使用第 2 阶段选择规则，从状态数据库加载一组数量有限的 stage-1 输出：
+  - 忽略 `last_usage` 超出所配置 `max_unused_days` 窗口的记忆
+  - 对于没有 `last_usage` 的记忆，回退到 `generated_at`，以便新产生且从未使用过的记忆仍可被选中
+  - 对符合条件的记忆，先按 `usage_count` 排序，再按最近的 `last_usage` / `generated_at` 排序
+- 根据认领时的水位线加上最新的输入时间戳，计算完成水位线
+- 同步记忆根目录下的本地记忆产物：
+  - `raw_memories.md`（合并后的原始记忆，按线程 ID 稳定升序排列）
+  - `rollout_summaries/`（每个选中的 rollout 对应一个摘要文件）
+- 将记忆根目录本身维护为一个 git 基线目录，由 `codex-git-utils` 在 `~/.codex/memories/.git` 下初始化
+- 清理不再被选中的过期 rollout 摘要
+- 清理超出扩展保留窗口的记忆扩展资源文件，使清理操作体现在工作区 diff 中
+- 在记忆根目录写入 `phase2_workspace_diff.md`，其中包含从上一次成功的第 2 阶段基线到当前工作树的 git 风格 diff
+- 如果在产物同步/清理之后记忆工作区没有变化，则将作业标记为成功并退出
 
-If the memory workspace has changes, it then:
+如果记忆工作区有变化，它随后会：
 
-- spawns an internal consolidation sub-agent
-- builds the Phase 2 prompt with the path to the generated workspace diff
-- points the agent at `phase2_workspace_diff.md` for the detailed diff context
-- runs it with no approvals, no network, and local write access only
-- disables collab for that agent (to prevent recursive delegation)
-- watches the agent status and heartbeats the global job lease while it runs
-- resets the memory git baseline after the agent completes successfully; the
-  generated diff file is removed before this reset so deleted content is not
-  kept in the prompt artifact or unreachable git objects
-- marks the phase-2 job success/failure in the state DB when the agent finishes
+- 派生一个内部整合子智能体
+- 构建第 2 阶段提示词，其中包含所生成的工作区 diff 的路径
+- 将智能体指向 `phase2_workspace_diff.md`，以获取详细的 diff 上下文
+- 以无审批、无网络且仅有本地写入权限的方式运行它
+- 为该智能体禁用协作（collab），以防止递归委派
+- 在其运行期间监视智能体状态，并为全局作业租约发送心跳
+- 在智能体成功完成后重置记忆 git 基线；在重置之前会删除生成的 diff 文件，使已删除的内容不会保留在提示词产物或不可达的 git 对象中
+- 在智能体结束时，于状态数据库中将第 2 阶段作业标记为成功/失败
 
-Selection and workspace-diff behavior:
+选择与工作区 diff 行为：
 
-- successful Phase 2 runs mark the exact stage-1 snapshots they consumed with
-  `selected_for_phase2 = 1` and persist the matching
-  `selected_for_phase2_source_updated_at`
-- Phase 1 upserts preserve the previous `selected_for_phase2` baseline until
-  the next successful Phase 2 run rewrites it
-- Phase 2 loads only the current top-N selected stage-1 inputs, syncs
-  `rollout_summaries/` directly to that selection, renders `raw_memories.md`
-  in stable ascending thread-id order to avoid usage-rank churn, then lets the
-  git-style workspace diff surface additions, modifications, and deletions
-  against the previous successful memory baseline
-- when the selected input set is empty, stale `rollout_summaries/` files are
-  removed and `raw_memories.md` is rewritten to the empty-input placeholder;
-  consolidated outputs such as `MEMORY.md`, `memory_summary.md`, and `skills/`
-  are left for the agent to update
+- 成功的第 2 阶段运行会将其实际使用的 stage-1 快照标记为 `selected_for_phase2 = 1`，并持久化对应的 `selected_for_phase2_source_updated_at`
+- 第 1 阶段的 upsert 会保留先前的 `selected_for_phase2` 基线，直到下一次成功的第 2 阶段运行将其重写
+- 第 2 阶段只加载当前选中的前 N 个 stage-1 输入，将 `rollout_summaries/` 直接同步为该选择结果，并按稳定的线程 ID 升序渲染 `raw_memories.md` 以避免使用率排名变动造成的扰动，然后由 git 风格的工作区 diff 呈现相对于上一次成功记忆基线的新增、修改和删除
+- 当选中的输入集为空时，会删除过期的 `rollout_summaries/` 文件，并将 `raw_memories.md` 重写为空输入占位内容；`MEMORY.md`、`memory_summary.md` 和 `skills/` 等整合输出则留给智能体更新
 
-Watermark behavior:
+水位线行为：
 
-- The global phase-2 lock does not use DB watermarks as a dirty check; git
-  workspace dirtiness decides whether an agent needs to run.
-- The global phase-2 job row still tracks an input watermark as bookkeeping
-  for the latest DB input timestamp known when the job was claimed.
-- Phase 2 recomputes a `new_watermark` using the max of:
-  - the claimed watermark
-  - the newest `source_updated_at` timestamp in the stage-1 inputs it actually loaded
-- On success, Phase 2 stores that completion watermark in the DB.
-- This avoids moving the recorded completion watermark backwards, but does not
-  decide whether Phase 2 has work.
+- 全局第 2 阶段锁不使用数据库水位线来做脏检查；是否需要运行智能体由 git 工作区是否有改动决定。
+- 全局第 2 阶段作业行仍会跟踪一个输入水位线，用于记录认领作业时已知的最新数据库输入时间戳。
+- 第 2 阶段会取以下各项的最大值，重新计算 `new_watermark`：
+  - 认领时的水位线
+  - 其实际加载的 stage-1 输入中最新的 `source_updated_at` 时间戳
+- 成功时，第 2 阶段会将该完成水位线存入数据库。
+- 这可以避免已记录的完成水位线倒退，但不决定第 2 阶段是否有工作要做。
 
-In practice, this phase is responsible for refreshing the on-disk memory workspace and producing/updating the higher-level consolidated memory outputs.
+在实践中，该阶段负责刷新磁盘上的记忆工作区，并生成/更新更高层的整合记忆输出。
 
-## Why it is split into two phases
+## 为何拆分为两个阶段
 
-- Phase 1 scales across many rollouts and produces normalized per-rollout memory records.
-- Phase 2 serializes global consolidation so the shared memory artifacts are updated safely and consistently.
+- 第 1 阶段可扩展到大量 rollout，并为每个 rollout 生成规范化的记忆记录。
+- 第 2 阶段将全局整合串行化，从而安全、一致地更新共享的记忆产物。

@@ -1,18 +1,18 @@
 # Codex SDK
 
-Embed the Codex agent in your workflows and apps.
+将 Codex 智能体嵌入你的工作流和应用。
 
-The TypeScript SDK wraps the `codex` CLI from `@openai/codex`. It spawns the CLI and exchanges JSONL events over stdin/stdout.
+TypeScript SDK 封装了 `@openai/codex` 提供的 `codex` CLI。它会启动该 CLI，并通过 stdin/stdout 交换 JSONL 事件。
 
-## Installation
+## 安装
 
 ```bash
 npm install @openai/codex-sdk
 ```
 
-Requires Node.js 18+.
+需要 Node.js 18+。
 
-## Quickstart
+## 快速入门
 
 ```typescript
 import { Codex } from "@openai/codex-sdk";
@@ -25,15 +25,15 @@ console.log(turn.finalResponse);
 console.log(turn.items);
 ```
 
-Call `run()` repeatedly on the same `Thread` instance to continue that conversation.
+在同一个 `Thread` 实例上反复调用 `run()` 即可继续该对话。
 
 ```typescript
 const nextTurn = await thread.run("Implement the fix");
 ```
 
-### Streaming responses
+### 流式响应
 
-`run()` buffers events until the turn finishes. To react to intermediate progress—tool calls, streaming responses, and file change notifications—use `runStreamed()` instead, which returns an async generator of structured events.
+`run()` 会缓冲事件，直到回合结束。如果要对中间进展（工具调用、流式响应和文件变更通知）作出反应，请改用 `runStreamed()`，它返回一个产出结构化事件的异步生成器。
 
 ```typescript
 const { events } = await thread.runStreamed("Diagnose the test failure and propose a fix");
@@ -50,9 +50,9 @@ for await (const event of events) {
 }
 ```
 
-### Structured output
+### 结构化输出
 
-The Codex agent can produce a JSON response that conforms to a specified schema. The schema can be provided for each turn as a plain JSON object.
+Codex 智能体可以生成符合指定 schema 的 JSON 响应。可以在每个回合中以普通 JSON 对象的形式提供 schema。
 
 ```typescript
 const schema = {
@@ -69,7 +69,7 @@ const turn = await thread.run("Summarize repository status", { outputSchema: sch
 console.log(turn.finalResponse);
 ```
 
-You can also create a JSON schema from a [Zod schema](https://github.com/colinhacks/zod) using the [`zod-to-json-schema`](https://www.npmjs.com/package/zod-to-json-schema) package and setting the `target` to `"openAi"`.
+你也可以使用 [`zod-to-json-schema`](https://www.npmjs.com/package/zod-to-json-schema) 包，并将 `target` 设置为 `"openAi"`，从 [Zod schema](https://github.com/colinhacks/zod) 创建 JSON schema。
 
 ```typescript
 const schema = z.object({
@@ -83,9 +83,9 @@ const turn = await thread.run("Summarize repository status", {
 console.log(turn.finalResponse);
 ```
 
-### Attaching images
+### 附加图片
 
-Provide structured input entries when you need to include images alongside text. Text entries are concatenated into the final prompt while image entries are passed to the Codex CLI via `--image`.
+需要在文本之外附带图片时，请提供结构化的输入条目。文本条目会拼接成最终的提示词，图片条目则通过 `--image` 传递给 Codex CLI。
 
 ```typescript
 const turn = await thread.run([
@@ -95,9 +95,9 @@ const turn = await thread.run([
 ]);
 ```
 
-### Resuming an existing thread
+### 恢复现有线程
 
-Threads are persisted in `~/.codex/sessions`. If you lose the in-memory `Thread` object, reconstruct it with `resumeThread()` and keep going.
+会话线程（thread）持久化在 `~/.codex/sessions` 中。如果内存中的 `Thread` 对象丢失，可用 `resumeThread()` 重新构造它并继续。
 
 ```typescript
 const savedThreadId = process.env.CODEX_THREAD_ID!;
@@ -105,9 +105,9 @@ const thread = codex.resumeThread(savedThreadId);
 await thread.run("Implement the fix");
 ```
 
-### Working directory controls
+### 工作目录控制
 
-Codex runs in the current working directory by default. To avoid unrecoverable errors, Codex requires the working directory to be a Git repository. You can skip the Git repository check by passing the `skipGitRepoCheck` option when creating a thread.
+Codex 默认在当前工作目录中运行。为避免不可恢复的错误，Codex 要求工作目录是 Git 仓库。你可以在创建线程时传入 `skipGitRepoCheck` 选项来跳过 Git 仓库检查。
 
 ```typescript
 const thread = codex.startThread({
@@ -116,10 +116,9 @@ const thread = codex.startThread({
 });
 ```
 
-### Controlling the Codex CLI environment
+### 控制 Codex CLI 的环境
 
-By default, the Codex CLI inherits the Node.js process environment. Provide the optional `env` parameter when instantiating the
-`Codex` client to fully control which variables the CLI receives—useful for sandboxed hosts like Electron apps.
+默认情况下，Codex CLI 会继承 Node.js 进程的环境。实例化 `Codex` 客户端时提供可选的 `env` 参数，即可完全控制 CLI 接收哪些变量，这对 Electron 应用等沙箱化宿主很有用。
 
 ```typescript
 const codex = new Codex({
@@ -129,13 +128,11 @@ const codex = new Codex({
 });
 ```
 
-The SDK still injects its required variables (such as `CODEX_API_KEY`) on top of the environment you provide. If you set
-`baseUrl`, the SDK passes it as a `--config openai_base_url=...` override.
+SDK 仍会在你提供的环境之上注入其必需的变量（例如 `CODEX_API_KEY`）。如果你设置了 `baseUrl`，SDK 会将其作为 `--config openai_base_url=...` 覆盖项传递。
 
-### Passing `--config` overrides
+### 传递 `--config` 覆盖项
 
-Use the `config` option to provide additional Codex CLI configuration overrides. The SDK accepts a JSON object, flattens it
-into dotted paths, and serializes values as TOML literals before passing them as repeated `--config key=value` flags.
+使用 `config` 选项提供额外的 Codex CLI 配置覆盖项。SDK 接受一个 JSON 对象，将其展平为点分路径，并把值序列化为 TOML 字面量，然后以重复的 `--config key=value` 标志传递。
 
 ```typescript
 const codex = new Codex({
@@ -146,8 +143,7 @@ const codex = new Codex({
 });
 ```
 
-For configuration keys that cannot be expressed as dotted paths, pass raw TOML overrides with `configOverrides`. Each entry
-is forwarded unchanged as a separate `--config` argument, without modifying `CODEX_HOME`:
+对于无法用点分路径表示的配置键，请通过 `configOverrides` 传递原始 TOML 覆盖项。每个条目都会原样作为单独的 `--config` 参数转发，不会修改 `CODEX_HOME`：
 
 ```typescript
 const codex = new Codex({
@@ -156,17 +152,10 @@ const codex = new Codex({
 });
 ```
 
-Raw overrides are applied after structured `config` overrides and take precedence over them. SDK-managed settings, such as
-`baseUrl`, and thread-specific options are applied afterward and take precedence.
+原始覆盖项在结构化的 `config` 覆盖项之后应用，并优先于后者。由 SDK 管理的设置（例如 `baseUrl`）以及线程专属选项会在此之后应用，并具有更高优先级。
 
-## Developing the SDK
+## 开发 SDK
 
-From `sdk/typescript`, run `pnpm typecheck` to check the source, tests, and samples
-without building the SDK. It uses `tsrs`, the Rust port of TypeScript 7.1.
-`pnpm build` uses Microsoft's native TypeScript 7.1 compiler to check and emit
-the bundled declarations. `pnpm lint` runs Oxlint. To run a sample, build the
-SDK first and use the repository's Node.js 24 runtime.
+在 `sdk/typescript` 下运行 `pnpm typecheck`，可在不构建 SDK 的情况下检查源码、测试和示例。它使用 `tsrs`，即 TypeScript 7.1 的 Rust 移植版。`pnpm build` 使用 Microsoft 的原生 TypeScript 7.1 编译器来检查并输出打包后的声明文件。`pnpm lint` 运行 Oxlint。要运行示例，请先构建 SDK，并使用仓库指定的 Node.js 24 运行时。
 
-`pnpm test` checks types once before starting Jest so each worker only transpiles
-the files it loads. For continuous type checking, run `pnpm typecheck --watch`
-alongside `pnpm test:watch`.
+`pnpm test` 会在启动 Jest 之前统一检查一次类型，这样每个 worker 只需转译自己加载的文件。如需持续进行类型检查，请在运行 `pnpm test:watch` 的同时运行 `pnpm typecheck --watch`。

@@ -1,112 +1,49 @@
-# UI Tree renderer review
+# UI Tree 渲染器审查
 
-Each [fixture][fixtures] is a Markdown file discovered by the Rust test runner.
-The filename identifies the fixture. Start with a fenced JSON `# Input`, then
-add one or more `# Render(width,height) @ <blake3>` sections. The fenced text
-under each Render heading is the expected terminal output, including blank
-lines. Leading spaces and blank lines between rows matter. You can omit
-trailing spaces and blank rows at the bottom. Styled spans still include
-their exact whitespace.
+每个 [fixture][fixtures] 都是由 Rust 测试运行器发现的 Markdown 文件。文件名用于标识该 fixture。以带围栏 JSON 的 `# Input` 开头，然后添加一个或多个 `# Render(width,height) @ <blake3>` 小节。每个 Render 标题下的围栏文本是预期的终端输出，包括空行。行首空格和行与行之间的空行是有意义的。可以省略行尾空格和底部的空行。带样式的 span 仍须包含其确切的空白。
 
-Use `# Render(width,height) name @ <blake3>` to name another variant in the same
-file. An optional fenced JSON `## Input` below a render overrides the shared
-input for that variant. An optional fenced JSON `## Styles` lists styled spans
-using `at: [column, row]` and the exact `text` at that position. The text
-determines the span width. Optional style properties are `fg`, `bg`,
-`modifiers`, and `href`. The digest covers the generated preview's dimensions
-and decoded RGB pixels. For a new variant, start with a digest of 64 zeroes
-and an empty text fence, then run the regeneration command below.
+使用 `# Render(width,height) name @ <blake3>` 可在同一文件中命名另一个变体。渲染下方可选的带围栏 JSON 的 `## Input` 会为该变体覆盖共享输入。可选的带围栏 JSON 的 `## Styles` 使用 `at: [column, row]` 以及该位置上的确切 `text` 列出带样式的 span。文本决定 span 的宽度。可选的样式属性有 `fg`、`bg`、`modifiers` 和 `href`。摘要涵盖生成的预览图的尺寸和解码后的 RGB 像素。对于新变体，先使用 64 个零组成的摘要和一个空的文本围栏，然后运行下面的重新生成命令。
 
-Run the fixtures and generate a local HTML report from the repository root:
+从仓库根目录运行 fixture 并生成本地 HTML 报告：
 
 ```sh
 python3 codex-rs/tui/tools/ui_tree/ui_tree_review.py /tmp/ui-tree-review.html
 ```
 
-The report uses `uv` with the same pinned rasterizer as regeneration.
-It embeds the PNGs, lists changed variants first and exits unsuccessfully
-on a cell or digest mismatch. A failed test run still reports the other
-variants. Use `--bazel-testlogs bazel-testlogs` to inspect existing captures.
-Rust lists the variants discovered in this run in `expected.json` alongside
-the captures. Missing, duplicate or unexpected captures make the report
-incomplete and fail verification. This inventory is generated locally and
-does not restrict adding or removing fixtures.
+该报告通过 `uv` 使用与重新生成时相同的固定版本光栅化器。它会嵌入 PNG，首先列出发生变化的变体，并在单元格或摘要不匹配时以失败状态退出。即使测试运行失败，仍会报告其他变体。使用 `--bazel-testlogs bazel-testlogs` 可检查现有的捕获结果。Rust 会将本次运行中发现的变体列在与捕获结果同处一处的 `expected.json` 中。缺失、重复或意外的捕获会使报告不完整并导致验证失败。该清单在本地生成，不限制添加或移除 fixture。
 
-CI reuses captures from the GNU Linux Bazel tests of the candidate merge
-revision. The same required job verifies its snapshots and
-digests. For the optional before images, CI reconstructs the checked-in
-base cells and verifies their pixel digests. A missing or broken base
-preview leaves the candidate checks in force. No base build is required.
+CI 会复用候选合并修订版本的 GNU Linux Bazel 测试所产生的捕获结果。同一个必需作业会验证其快照和摘要。对于可选的变更前图像，CI 会重建已签入的 base 单元格并验证其像素摘要。base 预览缺失或损坏时，候选版本的检查仍然有效。不需要构建 base。
 
-The HTML report and PR comment share per-variant failures and the first
-changed cell property. For example, a changed link destination remains
-visible after regeneration even when its pixels match the base. An
-incomplete run records its errors in `incomplete.json` and cannot supply a
-verified `captures.json`. Keep failures distinct from intentional changes.
+HTML 报告和 PR 评论共享每个变体的失败信息以及首个发生变化的单元格属性。例如，即使像素与 base 一致，更改过的链接目标在重新生成后仍然可见。未完成的运行会将其错误记录在 `incomplete.json` 中，且无法提供经过验证的 `captures.json`。请将失败与有意的变更区分开来。
 
-The publisher runs on the default branch and treats artifacts as untrusted
-data. It checks the live PR revisions, tested merge parents and run attempt
-before updating one comment. A clean run retires earlier warnings.
+发布程序在默认分支上运行，并将 artifact 视为不受信任的数据。它会在更新唯一的一条评论之前，检查 PR 当前的修订版本、已测试的合并父提交和运行尝试。一次无问题的运行会撤下先前的警告。
 
-After changing the input, viewport, or renderer, regenerate the expected text,
-styles, and digest from the actual terminal cells. Review the generated diff
-and rerun the tests normally to check the new expectations:
+更改输入、视口或渲染器之后，根据实际的终端单元格重新生成预期文本、样式和摘要。审查生成的 diff，然后正常重新运行测试以检查新的预期结果：
 
 ```sh
 UI_TREE_REGENERATE=1 just test -p codex-tui --lib ui_tree::visual_fixture_tests::render_fixtures
 ```
 
-Only `UI_TREE_REGENERATE=1` accepts new expectations. Leave the variable unset
-or set it to `0` for comparison. Other values fail before rendering. Regeneration
-still checks glyph widths, viewport translation and containment before writing.
+只有 `UI_TREE_REGENERATE=1` 会接受新的预期结果。进行比较时，请不要设置该变量，或将其设为 `0`。其他值会在渲染之前失败。重新生成时，写入之前仍会检查字形宽度、视口平移和包含关系。
 
-The Rust test extracts text and style runs in both modes. In regeneration
-mode it uses `uv` to run the preview rasterizer for the pixel digests, then
-writes the Markdown fixtures. Both modes use a fixed dark truecolor palette
-so that theme-dependent styles are reproducible in a terminal and in CI.
-In both modes each variant also checks measure-then-render, resize away
-and back, and rendering at a nonzero viewport origin.
+Rust 测试在两种模式下都会提取文本和样式 run。在重新生成模式下，它使用 `uv` 运行预览光栅化器以获得像素摘要，然后写入 Markdown fixture。两种模式都使用固定的深色真彩色调色板，使依赖主题的样式在终端和 CI 中均可复现。在两种模式下，每个变体还会检查先测量后渲染、调整大小后再恢复，以及在非零视口原点处渲染。
 
-### Automatic React comparisons
+### 自动 React 比较
 
-Every Markdown variant participates. Rust resolves the input and viewport,
-paints the terminal and exports the actual cells. A normal Cargo fixture run
-uses Python 3 (standard library only) to compare those cells offline. GNU Linux
-Bazel CI runs the same verifier on the collected captures. The browser runs
-only during a deliberate reference refresh.
+每个 Markdown 变体都会参与。Rust 解析输入和视口，绘制终端并导出实际的单元格。普通的 Cargo fixture 运行使用 Python 3（仅标准库）离线比较这些单元格。GNU Linux Bazel CI 会对收集到的捕获结果运行同一个验证器。浏览器仅在刻意刷新参考时运行。
 
-`web-parity.json` pins the browser profile, viewport, tree, measured glyphs
-and preview identity for each variant. Terminal regeneration cannot rewrite
-it or the two files in `fixture-layout/`. The assertion inventory records
-the rules executed per case and path. The exception baseline pins both
-sides of each known difference and any limits on the available evidence.
-New, changed and resolved differences, lost or gained checks, mismatched
-inputs and missing captures all require review.
+`web-parity.json` 为每个变体固定了浏览器配置、视口、树、已测量的字形和预览标识。终端重新生成无法改写它，也无法改写 `fixture-layout/` 中的两个文件。断言清单记录每个用例和路径所执行的规则。例外基线固定了每个已知差异的双方内容，以及可用证据的所有限制。新增、变化和已解决的差异，丢失或新增的检查，不匹配的输入以及缺失的捕获，都需要审查。
 
-The verifier compares visible text in screen order, line membership and
-starts, comparable cell positions, whitespace, emphasis and link destinations.
-Terminal cells do not identify which child painted them. Root checks protect
-the final screen, including indented continuations. Independent verification
-of child rectangles and ownership requires renderer tracing. Uncertain
-clipping and non-cell glyph advances are reported as limits.
+验证器会比较按屏幕顺序排列的可见文本、行归属与行起点、可比较的单元格位置、空白、强调以及链接目标。终端单元格无法标识由哪个子项绘制。根级检查会保护最终屏幕，包括带缩进的续行。对子项矩形和归属的独立验证需要渲染器跟踪。不确定的裁剪和不按单元格计的字形步进会作为限制报告。
 
-The rasterizer uses the [GNU Unifont 16.0.04 bitmaps][source].
-The [font directory][font] includes the upstream README and SIL Open Font
-License 1.1 with its copyright notice.
+光栅化器使用 [GNU Unifont 16.0.04 位图][source]。[字体目录][font]包含上游 README 以及带有版权声明的 SIL Open Font License 1.1。
 
 [fixtures]: ../../tests/fixtures/ui_tree
 [font]: ../../tools/ui_tree/vendor/unifont
 [source]: https://unifoundry.com/pub/unifont/unifont-16.0.04/font-builds/unifont-16.0.04.hex.gz
 
-### Row allocation evidence
+### 行分配证据
 
-The test build records each row child's start and width during final placement.
-The same layout paints the captured cells. The verifier matches children by
-authored path and compares the start relative to the parent content box and
-the width against Chromium. A fractional browser coordinate permits either
-adjacent cell. An integral coordinate must match exactly.
+测试构建会在最终放置期间记录每个行子项的起点和宽度。绘制所捕获单元格的是同一个布局。验证器按编写路径匹配子项，并将相对于父级内容盒的起点以及宽度与 Chromium 进行比较。浏览器坐标为小数时，允许取相邻两个单元格中的任意一个。坐标为整数时必须精确匹配。
 
-An allocation does not establish which child painted a glyph. The separate
-ownership limitation still applies. When preparation drops or combines
-children, the trace skips ambiguous paths. Removing a previously measured
-slot loses its two assertions and fails verification.
+分配并不能确定字形由哪个子项绘制。单独的归属限制仍然适用。当准备阶段丢弃或合并子项时，跟踪会跳过有歧义的路径。移除先前已测量的槽位会丢失其两条断言，并导致验证失败。

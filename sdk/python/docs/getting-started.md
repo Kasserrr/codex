@@ -1,28 +1,25 @@
-# Getting Started
+# 入门
 
-This guide gets a published OpenAI Codex Python SDK installation running
-with a multi-turn thread.
+本指南帮助你运行已发布的 OpenAI Codex Python SDK，并使用一个多回合线程（thread）。
 
-## 1. Install
+## 1. 安装
 
-Install the SDK:
+安装 SDK：
 
 ```bash
 pip install openai-codex
 ```
 
-Requirements:
+要求：
 
 - Python `>=3.10`
-- An existing Codex account session, or one of the login flows below
+- 现有的 Codex 账户会话，或使用下文的某种登录流程
 
-The SDK installs its matching `openai-codex-cli-bin` runtime dependency
-automatically. Stable SDK releases track the corresponding stable Codex CLI release.
+SDK 会自动安装与其匹配的 `openai-codex-cli-bin` 运行时依赖。SDK 的稳定版本与相应的 Codex CLI 稳定版本保持同步。
 
-## 2. Authenticate When Needed
+## 2. 按需认证
 
-Existing Codex authentication is reused automatically. For ChatGPT browser
-login:
+现有的 Codex 认证会自动复用。使用 ChatGPT 浏览器登录：
 
 ```python
 from openai_codex import Codex
@@ -33,7 +30,7 @@ with Codex() as codex:
     print(login.wait().success)
 ```
 
-For device-code login:
+使用设备码登录：
 
 ```python
 with Codex() as codex:
@@ -42,7 +39,7 @@ with Codex() as codex:
     print(login.wait().success)
 ```
 
-For API-key login:
+使用 API 密钥登录：
 
 ```python
 with Codex() as codex:
@@ -50,7 +47,7 @@ with Codex() as codex:
     print(codex.account().account)
 ```
 
-## 3. Run A Turn
+## 3. 运行一个回合
 
 ```python
 from openai_codex import Codex, Sandbox
@@ -64,20 +61,15 @@ with Codex() as codex:
     print("Items:", len(result.items))
 ```
 
-`Thread.run(...)` starts a turn, waits for completion, and returns
-`TurnResult`. Plain strings are shorthand for `TextInput(...)`.
+`Thread.run(...)` 会启动一个回合、等待其完成，并返回 `TurnResult`。普通字符串是 `TextInput(...)` 的简写。
 
-Use `Thread.turn(...)` when you need a `TurnHandle` for streaming, steering,
-or interrupting an active turn.
+当你需要 `TurnHandle` 来对活动回合进行流式读取、引导或中断时，请使用 `Thread.turn(...)`。
 
-For **untrusted content** from another agent, tool, or application, pass an
-[`ExternalMessage`](api-reference.md#externalmessage). It retains tool-level
-authority and does not establish user authorization or approval. Plain strings
-and `TextInput` represent user input.
+对于来自其他智能体、工具或应用程序的**不可信内容**，请传入 [`ExternalMessage`](api-reference.md#externalmessage)。它保持工具级权限，不构成用户授权或审批。普通字符串和 `TextInput` 表示用户输入。
 
-## 4. Choose Sandbox Access
+## 4. 选择沙箱访问权限
 
-Use one enum for the initial thread and later turn overrides:
+初始线程和之后的回合覆盖使用同一个枚举：
 
 ```python
 from openai_codex import Codex, Sandbox
@@ -88,17 +80,15 @@ with Codex() as codex:
     review = thread.run("Review the diff only.", sandbox=Sandbox.read_only)
 ```
 
-Available presets:
+可用预设：
 
-- `Sandbox.read_only`: read files without allowing writes.
-- `Sandbox.workspace_write`: read files and write inside the workspace and
-  configured writable roots; this is the normal default for workspace work.
-- `Sandbox.full_access`: run without filesystem access restrictions.
+- `Sandbox.read_only`：可读取文件，不允许写入。
+- `Sandbox.workspace_write`：可读取文件，并可在工作区和已配置的可写根目录内写入；这是工作区任务的常规默认值。
+- `Sandbox.full_access`：运行时不受文件系统访问限制。
 
-When `sandbox=` is omitted, Codex uses its configured default. A turn override
-also applies to subsequent turns on that thread.
+省略 `sandbox=` 时，Codex 使用其配置的默认值。回合覆盖也会应用于该线程的后续回合。
 
-## 5. Continue A Thread
+## 5. 继续线程
 
 ```python
 from openai_codex import Codex
@@ -110,7 +100,7 @@ with Codex() as codex:
     print(result.final_response)
 ```
 
-To resume a stored thread later:
+之后要恢复已存储的线程：
 
 ```python
 with Codex() as codex:
@@ -118,7 +108,7 @@ with Codex() as codex:
     print(thread.run("Continue where we left off.").final_response)
 ```
 
-## 6. Use The Async Client
+## 6. 使用异步客户端
 
 ```python
 import asyncio
@@ -136,9 +126,9 @@ async def main() -> None:
 asyncio.run(main())
 ```
 
-## 7. Get Help
+## 7. 获取帮助
 
-Python's built-in documentation tools cover the curated SDK surface:
+Python 的内置文档工具涵盖了精心整理的 SDK 接口：
 
 ```python
 import openai_codex
@@ -153,10 +143,9 @@ help(CodexConfig)
 python -m pydoc openai_codex
 ```
 
-## Developing From This Repository
+## 从本仓库进行开发
 
-Contributors working from a checkout can install development dependencies from
-the repository:
+使用仓库检出进行开发的贡献者可以从仓库安装开发依赖：
 
 ```bash
 cd sdk/python
@@ -164,8 +153,8 @@ uv sync --group dev
 source .venv/bin/activate
 ```
 
-## Next Stops
+## 后续阅读
 
-- [API reference](https://github.com/openai/codex/blob/main/sdk/python/docs/api-reference.md)
-- [FAQ](https://github.com/openai/codex/blob/main/sdk/python/docs/faq.md)
-- [Runnable examples](https://github.com/openai/codex/blob/main/sdk/python/examples/README.md)
+- [API 参考](https://github.com/openai/codex/blob/main/sdk/python/docs/api-reference.md)
+- [常见问题](https://github.com/openai/codex/blob/main/sdk/python/docs/faq.md)
+- [可运行示例](https://github.com/openai/codex/blob/main/sdk/python/examples/README.md)
