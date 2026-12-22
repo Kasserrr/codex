@@ -219,129 +219,6 @@ async fn task_progress_follows_the_visible_status() {
     insta::assert_snapshot!(pending.lines().last().unwrap().trim(), @"◌ Opening task…");
 }
 #[tokio::test]
-async fn dot_row_shares_task_columns_before_the_pinned_group() {
-    let mut app = make_test_app().await;
-    app.config
-        .features
-        .enable(codex_features::Feature::TuiDots)
-        .unwrap();
-    let (tx, mut events) = tokio::sync::mpsc::unbounded_channel();
-    app.app_event_tx = AppEventSender::new(tx);
-    let id = ThreadId::from_u128(/*value*/ 42);
-    let mut task = overview_thread(
-        id,
-        /*parent_thread_id*/ None,
-        "Pinned task",
-        ThreadStatus::Idle,
-    );
-    task.updated_at = 4_000_000_000;
-    app.agents_overview.pins_by_backend =
-        [(BackendId::new(), OverviewPins::shared(vec![id]))].into();
-    use crate::app::agents_overview_view::command_center::DotRow;
-    app.chat_widget.update_account_state(
-        /*status_account_display*/ None, /*plan_type*/ None,
-        /*has_chatgpt_account*/ true, /*has_codex_backend_auth*/ true,
-    );
-    app.threads.dots.directory.discovery = crate::app::dots::Discovery::Loading(Uuid::new_v4());
-    let render = |view: &AgentsOverviewView| {
-        screen(view, /*width*/ 88, /*height*/ 14)
-            .lines()
-            .skip_while(|line| !line.contains("Updated") && !line.contains("Created"))
-            .take_while(|line| !line.trim_start().starts_with("? help"))
-            .collect::<Vec<_>>()
-            .join("\n")
-            .trim_end()
-            .to_owned()
-    };
-    let loading = render(&app.agents_overview_view(vec![task.clone()], Some(id)));
-    app.threads.dots.directory.discovery = crate::app::dots::Discovery::Idle;
-    let mut view = app.agents_overview_view(vec![task], Some(id));
-    let dot_rows = || {
-        vec![
-            DotRow {
-                id: "personal".into(),
-                name: "Review Dot".into(),
-                primary: true,
-                shared: false,
-                status: "Working",
-                color: crate::dot::live::Activity::Working.color(),
-                created_at: Some((chrono::Utc::now() - chrono::TimeDelta::hours(84)).timestamp()),
-                updated_at: Some(4_000_000_000),
-            },
-            DotRow {
-                id: "shared".into(),
-                name: "Shared Dot".into(),
-                primary: false,
-                shared: true,
-                status: "Available",
-                color: ratatui::style::Color::DarkGray,
-                created_at: None,
-                updated_at: None,
-            },
-        ]
-    };
-    view.set_dot_rows(dot_rows(), /*previous*/ None);
-    view.handle_key_event(KeyCode::Home.into());
-    let expanded = render(&view);
-    view.handle_key_event(KeyCode::Down.into());
-    assert!(render(&view).contains("› ◈ Shared Dot"));
-    view.handle_key_event(KeyEvent::new(KeyCode::Down, KeyModifiers::SHIFT));
-    assert!(render(&view).contains("› ○ Pinned task"));
-    view.handle_key_event(KeyEvent::new(KeyCode::Up, KeyModifiers::SHIFT));
-    assert!(render(&view).contains("› ◈ Shared Dot"));
-    view.handle_key_event(KeyEvent::new(KeyCode::Up, KeyModifiers::SHIFT));
-    assert!(render(&view).contains("› ◈ Review Dot"));
-    view.handle_key_event(KeyCode::Char('/').into());
-    view.handle_paste("Shared Dot".into());
-    let searched = render(&view);
-    assert!(searched.contains("› ◈ Shared Dot"));
-    view.handle_key_event(KeyCode::Esc.into());
-    assert!(render(&view).contains("› ◈ Review Dot"));
-    view.handle_key_event(KeyCode::Char('/').into());
-    view.handle_paste("Review Dot".into());
-    view.handle_key_event(KeyCode::Tab.into());
-    let created = render(&view);
-    view.handle_key_event(KeyCode::Tab.into());
-    view.handle_key_event(KeyCode::Esc.into());
-    insta::assert_snapshot!(
-        "dot_row_in_task_columns",
-        format!("{loading}\n\n{expanded}\n\n{searched}\n\n{created}")
-    );
-
-    let state = &app.agents_overview.view_state;
-    {
-        let mut state = state.lock().unwrap();
-        state.has_more = true;
-        state.search_sort = HistorySort::Relevance;
-    }
-    view.handle_key_event(KeyCode::Char('/').into());
-    view.handle_paste("Dot".into());
-    assert!(state.lock().unwrap().history.is_some());
-    view.handle_key_event(KeyCode::Down.into());
-    // A ranked result arriving before Enter must not switch back to the first Dot.
-    view.select_first_ranked_match(/*selected*/ None);
-    view.handle_key_event(KeyCode::Enter.into());
-    assert!(state.lock().unwrap().history.is_none());
-    let selected = std::iter::from_fn(|| events.try_recv().ok()).find_map(|event| match event {
-        AppEvent::Dot(crate::dot::Event::Open(id, crate::dot::OpenOrigin::Conversation)) => id,
-        _ => None,
-    });
-    assert_eq!(selected.as_deref(), Some("shared"));
-
-    // Opening a Dot can return directly to its existing Insert-mode draft.
-    app.chat_widget.toggle_vim_mode_and_notify();
-    let mut dock = app.agents_overview_view(Vec::new(), /*selected_thread_id*/ None);
-    dock.set_dot_rows(dot_rows(), /*previous*/ None);
-    dock.handle_key_event(KeyCode::Home.into());
-    assert_docked_vim_open_guard(&mut app, &mut dock);
-    assert!(std::iter::from_fn(|| events.try_recv().ok()).any(|event| matches!(
-        event,
-        AppEvent::Dot(crate::dot::Event::Open(Some(_), crate::dot::OpenOrigin::CommandCenter(id)))
-            if Some(id) == dock.dock_id
-    )));
-}
-
-#[tokio::test]
 async fn live_center_jumps_preserve_selection_across_refreshes() {
     let mut app = make_test_app().await;
     let (tx, mut events) = tokio::sync::mpsc::unbounded_channel();
@@ -752,7 +629,6 @@ async fn live_center_columns() {
         ThreadStatus::Idle,
     ));
     app.bind_thread_view(Some(child));
-    crate::chatwidget::activate_voice_for_thread(&mut app.chat_widget, child);
     app.agents_overview.pins_by_backend = [(
         crate::backend_id::BackendId::new(),
         OverviewPins::shared(vec![current, ThreadId::from_u128(/*value*/ 44)]),
@@ -1753,48 +1629,6 @@ async fn backspace_edits_search_and_rename_without_deleting_tasks() {
         assert!(rx.try_recv().is_err());
         view.handle_key_event(KeyCode::Esc.into());
     }
-}
-
-#[tokio::test]
-async fn overview_clears_voice_badge_after_async_close() -> Result<()> {
-    let (mut app, mut events, _) = crate::app::tests::make_test_app_with_channels().await;
-    let owner = ThreadId::new();
-    crate::chatwidget::activate_voice_for_thread(&mut app.chat_widget, owner);
-    app.chat_widget.park_voice();
-    let (visible, _, _, _) = crate::chatwidget::tests::make_chatwidget_manual_with_sender().await;
-    app.background_voice = Some(std::mem::replace(&mut app.chat_widget, visible).into());
-    app.bind_task_root(owner);
-    let thread = overview_thread(
-        owner,
-        /*parent_thread_id*/ None,
-        "Voice owner",
-        ThreadStatus::Idle,
-    );
-    app.threads
-        .overview
-        .threads
-        .insert(owner, Some(thread.clone()));
-    let view = app.agents_overview_view(vec![thread], Some(owner));
-    app.agents_overview.visible_thread_ids = view.thread_ids();
-    app.chat_widget.show_bottom_pane_view(Box::new(view));
-    assert!(render_bottom_popup(&app.chat_widget, /*width*/ 100).contains("  voice"));
-    let mut server = crate::start_embedded_app_server_for_picker(&app.config).await?;
-    let mut tui = crate::tui::test_support::make_test_tui()?;
-    app.deliver_background_voice_notification(
-        owner,
-        &ServerNotification::ThreadRealtimeClosed(
-            codex_app_server_protocol::ThreadRealtimeClosedNotification {
-                thread_id: owner.to_string(),
-                reason: Some("requested".into()),
-            },
-        ),
-    );
-    while let Ok(event) = events.try_recv() {
-        Box::pin(app.handle_event(&mut tui, &mut server, event)).await?;
-    }
-    assert!(!render_bottom_popup(&app.chat_widget, /*width*/ 100).contains("  voice"));
-    server.shutdown().await?;
-    Ok(())
 }
 
 #[tokio::test]

@@ -221,10 +221,10 @@ impl AgentsOverviewView {
             .center_list_hint(ListAction::Accept)
             .filter(|hint| self.editing_allows_hint(&state, *hint))
         {
-            let action = match self.selected {
-                index if self.dot_row(index).is_some() => "open Dot",
-                _ if state.rename_target.is_some() => "rename",
-                _ => "open",
+            let action = if state.rename_target.is_some() {
+                "rename"
+            } else {
+                "open"
             };
             hints.push((hint.display_label(), action.into()));
         }

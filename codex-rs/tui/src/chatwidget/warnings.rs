@@ -68,7 +68,6 @@ impl super::ChatWidget {
 
     pub(crate) fn open_warnings(&mut self, cells: &[Arc<dyn HistoryCell>]) {
         *self.rendered_selection.borrow_mut() = Default::default();
-        self.empty_state_animation.borrow_mut().pause_clock();
         let entries = self.warning_display_state.visible_entries(cells);
         let daemon_restart_hint_at = self
             .remote_connection

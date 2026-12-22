@@ -151,7 +151,6 @@ impl ChatWidget {
 
     #[cfg_attr(not(target_os = "windows"), allow(dead_code))]
     pub(crate) fn set_feature_enabled(&mut self, feature: Feature, enabled: bool) -> bool {
-        let was_enabled = self.config.features.enabled(feature);
         if let Err(err) = self.config.features.set_enabled(feature, enabled) {
             tracing::warn!(
                 error = %err,
@@ -160,9 +159,6 @@ impl ChatWidget {
             );
         }
         let enabled = self.config.features.enabled(feature);
-        if feature == Feature::TuiDots {
-            self.bottom_pane.set_dot_command_enabled(enabled);
-        }
         if matches!(
             feature,
             Feature::CliDaybreak | Feature::ApiKeyCyberAccessPrograms
@@ -173,9 +169,6 @@ impl ChatWidget {
         if matches!(feature, Feature::FastMode | Feature::UltrafastMode) {
             self.refresh_effective_service_tier();
             self.refresh_model_dependent_surfaces();
-        }
-        if feature == Feature::Pets && was_enabled != enabled {
-            self.sync_pets_enabled();
         }
         if feature == Feature::Plugins {
             self.sync_plugins_command_enabled();
@@ -476,10 +469,6 @@ impl ChatWidget {
     }
 
     pub(super) fn sync_image_paste_enabled(&mut self) {
-        if self.dot_room.is_some() {
-            self.bottom_pane.enable_dot_images();
-            return;
-        }
         let enabled = self.current_model_supports_images();
         self.bottom_pane.set_image_paste_enabled(enabled);
     }

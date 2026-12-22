@@ -205,49 +205,6 @@ runs:
             --report-dir "$report_dir"
         done
 
-    - name: Sign and notarize voice runtime
-      if: ${{ inputs.artifact == 'binaries' && inputs.bundle == 'primary' }}
-      shell: bash
-      env:
-        TARGET: ${{ inputs.target }}
-        APPLE_NOTARIZATION_AKV_KEY_NAME: ${{ inputs.akv-notarization-key-name }}
-        APPLE_NOTARIZATION_AKV_KEY_VERSION: ${{ inputs.akv-notarization-key-version }}
-      run: |
-        set -euo pipefail
-        unsigned="${RUNNER_TEMP}/unsigned-voice/extracted"
-        signed="${GITHUB_WORKSPACE}/signed-voice/${TARGET}"
-        mkdir -p "$unsigned" "$signed"
-        tar -xzf "${RUNNER_TEMP}/unsigned-voice/voice-unsigned-${TARGET}.tar.gz" -C "$unsigned"
-        python3 third_party/voice/release_runtime.py stage \
-          --target "$TARGET" --source "$unsigned/runtime" --output "$signed/runtime"
-        cp "$unsigned/codex-voice-host" "$signed/codex-voice-host"
-        chmod 0755 "$signed/codex-voice-host"
-
-        while IFS= read -r -d '' library; do
-          name="$(basename "$library")"
-          .github/scripts/macos-signing/sign_macos_code.sh \
-            --target "$library" --identity unused --deep false \
-            --identifier "com.openai.codex.voice.${name}" \
-            --options runtime --timestamp true
-        done < <(find "$signed/runtime" -name '*.dylib' -type f -print0)
-        .github/scripts/macos-signing/sign_macos_code.sh \
-          --target "$signed/codex-voice-host" --identity unused --deep false \
-          --identifier com.openai.codex.voice-host --options runtime --timestamp true \
-          --entitlements .github/scripts/macos-signing/codex-voice-host.entitlements.plist
-
-        # Notarize the actual signed closure together, then hash those bytes.
-        (cd "$signed" && zip -qr "${RUNNER_TEMP}/voice-${TARGET}.zip" runtime codex-voice-host)
-        report_dir="${GITHUB_WORKSPACE}/macos-binary-signing-verification/${TARGET}/voice"
-        mkdir -p "$report_dir"
-        python3 .github/scripts/macos-signing/notarize_with_akv.py \
-          --file "${RUNNER_TEMP}/voice-${TARGET}.zip" \
-          --report-log "${report_dir}/notarization.json" \
-          --max-wait-seconds 600
-        python3 third_party/voice/release_runtime.py seal \
-          --target "$TARGET" --output "$signed/runtime"
-        tar -C "$signed" -czf "${GITHUB_WORKSPACE}/signed-voice-${TARGET}.tar.gz" \
-          runtime codex-voice-host
-
     - name: Sign, notarize, and staple macOS DMG
       if: inputs.artifact == 'dmg'
       shell: bash

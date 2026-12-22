@@ -478,9 +478,6 @@ impl ChatWidget {
             let admitted = recovery.is_some() && self.admitted_turn_id() == Some(turn.id.as_str());
             let was_active =
                 prior.is_some_and(|r| r.active_turn == Some(turn.id.as_str())) || admitted;
-            if prior.is_none() {
-                self.restore_realtime_transcripts_before_turn(&turn.id);
-            }
             let restore_running =
                 turn.status == TurnStatus::InProgress && (prior.is_none() || was_active);
             // A Cloud receipt can precede TurnStarted. Once replay takes over
@@ -514,7 +511,7 @@ impl ChatWidget {
             } = turn;
             let delegated = items.iter().any(|item| {
                 matches!(&item.payload, ThreadItemPayload::UserMessage { content, .. }
-                    if realtime::realtime_delegation_input(content).is_some())
+                    if realtime_delegation_input(content).is_some())
             });
             if restore_running {
                 if delegated {
@@ -539,13 +536,13 @@ impl ChatWidget {
             for (item_index, entry) in items.into_iter().enumerate() {
                 let item = entry.payload;
                 if matches!(&item, ThreadItemPayload::UserMessage { content, .. }
-                    if realtime::realtime_delegation_input(content).is_some())
+                    if realtime_delegation_input(content).is_some())
                 {
                     replaying_delegation = true;
                 }
                 // Voice can steer a typed turn already in progress. Its earlier
                 // commentary and reasoning still belong to the typed request.
-                if replaying_delegation && realtime::is_private_realtime_agent_item(&item) {
+                if replaying_delegation && is_private_realtime_agent_item(&item) {
                     continue;
                 }
                 if hidden_nested_review_turn
@@ -851,23 +848,6 @@ impl ChatWidget {
                 questions,
                 ..
             } => {
-                if self.complete_realtime_delegated_agent_item(
-                    &turn_id,
-                    &ThreadItemPayload::AgentMessage {
-                        file_environment: file_environment.clone(),
-                        moderation: None,
-                        id: id.clone(),
-                        text: text.clone(),
-                        phase: phase.clone(),
-                        memory_citation: memory_citation.clone(),
-                        delivery,
-                        questions: questions.clone(),
-                        intelligent_ui: None,
-                    },
-                    from_replay,
-                ) {
-                    return;
-                }
                 self.on_agent_message_item_completed(
                     AgentMessageItem {
                         file_environment,

@@ -12,7 +12,6 @@ use crate::clipboard_paste::PasteImageError;
 #[derive(Debug)]
 pub(crate) enum KeyEventAction {
     None,
-    DotSubmitted,
     CopyLastResponse(Arc<str>),
     PasteImage {
         text_fallback: Option<KeyCode>,
@@ -475,13 +474,7 @@ impl ChatWidget {
                 if should_pause_active_goal {
                     self.pause_active_goal_for_interrupt();
                 }
-                // The room owns the result of submission, including commands and errors.
-                let dot_submitted =
-                    self.dot_room.is_some() && !matches!(input_result, InputResult::None);
                 self.handle_composer_input_result(input_result, had_modal_or_popup);
-                if dot_submitted {
-                    return KeyEventAction::DotSubmitted;
-                }
             }
         }
         KeyEventAction::None
@@ -494,9 +487,6 @@ impl ChatWidget {
                 && !self.cloud_submission_freezes_composer()
                 && !self.startup_submission_has_protected_input()
                 && self.bottom_pane.accepts_image_paste();
-        }
-        if self.dot_room.is_some() {
-            return true;
         }
         if context == ClipboardPasteContext::DraftHandoff || self.current_model_supports_images() {
             return true;
@@ -541,10 +531,6 @@ impl ChatWidget {
         self.bottom_pane.attach_images(paths);
         self.refresh_startup_recovery();
         self.request_redraw();
-    }
-
-    pub(crate) fn composer_text_revision(&self) -> u64 {
-        self.bottom_pane.composer_text_revision()
     }
 
     pub(crate) fn composer_text_with_pending(&self) -> String {

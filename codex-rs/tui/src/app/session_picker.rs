@@ -111,16 +111,7 @@ impl App {
                 sources,
                 current_thread_id,
             );
-        let selection = {
-            tokio::pin!(resume_picker);
-            loop {
-                tokio::select! {
-                    result = &mut resume_picker => break result,
-                    Some(AppEvent::ResetRemovedVoice(key, id, revoked, ready)) =
-                        self.saved_openings.voice_rx.recv() => self.reset_removed_voice(key, id, revoked, ready),
-                }
-            }
-        };
+        let selection = resume_picker.await;
         match selection {
             Ok(selection) => {
                 self.apply_resume_picker_selection(

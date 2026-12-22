@@ -154,7 +154,6 @@ pub(crate) struct TextArea {
     /// Byte position of the original slash in a recalled model prompt, until edited away.
     pub(super) literal_slash: Option<usize>,
     prefix_insertion_revision: u64,
-    text_revision: u64,
     text: String,
     single_line: bool,
     ambiguous_width: AmbiguousWidth,
@@ -233,7 +232,6 @@ impl TextArea {
             text: String::new(),
             literal_slash: None,
             prefix_insertion_revision: 0,
-            text_revision: 0,
             single_line: false,
             ambiguous_width,
             cursor_pos: 0,
@@ -294,7 +292,6 @@ impl TextArea {
         let text = filtered.as_ref();
         self.mouse_selection = None;
         // Stage 1: replace the raw text and keep the cursor in a safe byte range.
-        self.text_revision = self.text_revision.wrapping_add(1);
         self.text = text.to_string();
         self.cursor_pos = self.cursor_pos.clamp(0, self.text.len());
         // Stage 2: rebuild element ranges from scratch against the new text.
@@ -489,11 +486,6 @@ impl TextArea {
         &self.text
     }
 
-    /// Changes on text edits, including replacements with identical content.
-    pub(crate) fn text_revision(&self) -> u64 {
-        self.text_revision
-    }
-
     /// Changes when an edit inserts a prefix for the composer to interpret. Deletion and
     /// linewise Vim put preserve literal text even when it starts with a shell prefix.
     pub(super) fn prefix_insertion_revision(&self) -> u64 {
@@ -512,9 +504,6 @@ impl TextArea {
         let pos = self.clamp_pos_for_insertion(pos);
         if recognize_prefix && pos == 0 && !text.is_empty() {
             self.prefix_insertion_revision = self.prefix_insertion_revision.wrapping_add(1);
-        }
-        if !text.is_empty() {
-            self.text_revision = self.text_revision.wrapping_add(1);
         }
         self.edit_anchors(pos..pos, text.len());
         self.text.insert_str(pos, text);
@@ -554,7 +543,6 @@ impl TextArea {
         if start == 0 && !text.is_empty() {
             self.prefix_insertion_revision = self.prefix_insertion_revision.wrapping_add(1);
         }
-        self.text_revision = self.text_revision.wrapping_add(1);
         self.edit_anchors(range.clone(), text.len());
         self.text.replace_range(range, text);
         self.wrap_cache.replace(None);
@@ -1975,7 +1963,6 @@ impl TextArea {
         let diff = inserted_len as isize - removed_len as isize;
 
         self.shift_selection_origin(end, diff);
-        self.text_revision = self.text_revision.wrapping_add(1);
         self.edit_anchors(range.clone(), new.len());
         self.text.replace_range(range, new);
         self.wrap_cache.replace(None);

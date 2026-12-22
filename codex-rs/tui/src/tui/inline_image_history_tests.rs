@@ -5,8 +5,8 @@ use super::PendingHistoryLines;
 use super::ScrollbackStrategy;
 use super::Tui;
 use crate::custom_terminal::Terminal;
+use crate::image_protocol::ImageProtocol;
 use crate::insert_history::HistoryLineWrapPolicy;
-use crate::pets::ImageProtocol;
 use crate::sidebar_image::SidebarImage;
 use crate::terminal_hyperlinks::plain_hyperlink_lines;
 use crate::transcript_image::ImagePlacement;
@@ -206,7 +206,7 @@ fn iterm2_file_preview_is_deleted_before_history_and_uploaded_on_the_next_draw()
     let (before_history, _) = flush
         .split_once("\x1b[1;4r")
         .expect("history scroll region");
-    let delete = crate::pets::kitty_delete_image(crate::transcript_image::FIRST_IMAGE_ID);
+    let delete = crate::image_protocol::kitty_delete_image(crate::transcript_image::FIRST_IMAGE_ID);
     assert!(before_history.contains(&delete), "{flush:?}");
     assert!(!flush.contains("_Ga=T,"), "{flush:?}");
     assert!(redraw.contains("_Ga=T,t=f,"), "{redraw:?}");

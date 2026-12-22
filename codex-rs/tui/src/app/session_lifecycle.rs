@@ -815,7 +815,6 @@ impl App {
         let mode =
             if selection.mode == SelectionMode::Live && self.can_select_resident_view(thread_id) {
                 self.recap.note_focus_gained();
-                self.save_dot_bookmark();
                 self.clear_runtime_permission_overrides();
                 self.show_resident_thread_view(tui, app_server, thread_id)
                     .await;
@@ -937,7 +936,6 @@ impl App {
         if is_replay_only && let Some(session) = snapshot.session.as_mut() {
             session.read_only_history = true;
         }
-        self.save_dot_bookmark();
         if reattaching && !is_replay_only {
             self.threads
                 .overview
@@ -958,29 +956,9 @@ impl App {
         if adopt_settings {
             self.adopt_attached_permissions(thread_id);
         }
-        if self.threads.dots.saved_views.contains_key(&thread_id) {
-            self.app_event_tx
-                .send(AppEvent::Dot(crate::dot::Event::RestoreCodingView(
-                    thread_id,
-                )));
-        }
         Ok(Some(mode))
     }
 
-    fn save_dot_bookmark(&mut self) {
-        if let Some(previous) = self.active_thread_id()
-            && self.threads.dots.memberships.contains_key(
-                &self
-                    .threads
-                    .side_threads
-                    .get(&previous)
-                    .map_or(previous, |s| s.parent_thread_id),
-            )
-        {
-            let bookmark = self.transcript_bookmark();
-            self.threads.dots.saved_views.insert(previous, bookmark);
-        }
-    }
     pub(super) async fn finish_thread_selection(
         &mut self,
         tui: &tui::Tui,
@@ -1098,8 +1076,7 @@ impl App {
                 view.parked = None;
             }
         }
-        let voice_owner = self.voice_owner_thread_id();
-        let mut previous_pending = std::mem::take(&mut self.threads.pending_app_server_requests);
+        let previous_pending = std::mem::take(&mut self.threads.pending_app_server_requests);
         // Move retained tasks' approvals to background routing before clearing request bookkeeping.
         self.threads.prune_parked_stores(&self.thread_views).await;
         let selected = self.selected_backend_id();
@@ -1115,7 +1092,6 @@ impl App {
                 && channel.attachment() == ThreadEventAttachment::Live
                 && !channel.history_may_be_incomplete
                 && !(chat_widget.thread_id() == Some(*id) && chat_widget.thread_stream_disconnected)
-                && Some(*id) != voice_owner
                 && !self.threads.side_threads.contains_key(id)
                 && ((destination.is_some()
                     && self
@@ -1146,20 +1122,8 @@ impl App {
                 }
             }
         }
-        if voice_owner.is_some() {
-            for (thread_id, channel) in &self.threads.thread_event_channels {
-                if Some(*thread_id) != voice_owner
-                    && !self.threads.side_threads.contains_key(thread_id)
-                {
-                    for request in channel.store.lock().await.pending_replay_requests() {
-                        previous_pending.resolve_notification(&thread_id.to_string(), request.id());
-                    }
-                }
-            }
-        }
         self.threads.thread_event_listener_tasks.retain(|id, task| {
-            if Some(*id) == voice_owner
-                || self.threads.side_threads.contains_key(id)
+            if self.threads.side_threads.contains_key(id)
                 || self.threads.overview.dispatched_requests.contains_key(id)
             {
                 true
@@ -1170,7 +1134,7 @@ impl App {
         });
         self.threads
             .thread_event_channels
-            .retain(|id, _| Some(*id) == voice_owner || self.threads.side_threads.contains_key(id));
+            .retain(|id, _| self.threads.side_threads.contains_key(id));
         let displayed = self.current_displayed_thread_id();
         self.threads
             .overview
@@ -1179,17 +1143,6 @@ impl App {
                 displayed == Some(*id) || self.threads.overview.blank_sessions.contains_key(id)
             });
         self.threads.sidebars.remove(&None);
-        self.threads.pending_realtime_speech_replay.clear();
-        // A backend switch can reset twice, first while the outgoing view is still selected.
-        let replay = destination
-            .filter(|key| self.backend_registry.owner(key.thread_id) == Some(key.backend_id))
-            .map(|key| key.thread_id);
-        self.threads
-            .pending_realtime_transcript_replay
-            .retain(|id, _| Some(*id) == replay);
-        self.threads
-            .realtime_replay_order
-            .retain(|id| Some(*id) == replay);
         self.threads.pending_server_profiles.clear();
         self.threads.overview.activity.clear();
         let subscribed =
@@ -1216,22 +1169,18 @@ impl App {
         self.retain_views_for_reset(destination.is_some());
         self.startup_events.clear();
         self.reconnect.startup_cloud_losses.clear();
-        if voice_owner.is_none() {
-            let side_thread_ids: Vec<_> = self.threads.side_threads.keys().copied().collect();
-            for thread_id in side_thread_ids {
-                if let Some(channel) = self.threads.thread_event_channels.get(&thread_id) {
-                    for request in channel.store.lock().await.pending_replay_requests() {
-                        if let Some(request) = previous_pending.buffered_request(request) {
-                            let _ = self
-                                .threads
-                                .pending_app_server_requests
-                                .note_buffered_request(&request);
-                        }
+        let side_thread_ids: Vec<_> = self.threads.side_threads.keys().copied().collect();
+        for thread_id in side_thread_ids {
+            if let Some(channel) = self.threads.thread_event_channels.get(&thread_id) {
+                for request in channel.store.lock().await.pending_replay_requests() {
+                    if let Some(request) = previous_pending.buffered_request(request) {
+                        let _ = self
+                            .threads
+                            .pending_app_server_requests
+                            .note_buffered_request(&request);
                     }
                 }
             }
-        } else {
-            self.threads.pending_app_server_requests = previous_pending;
         }
         self.pending_startup_thread_start = false;
         self.pending_server_version_notice = None;
@@ -1897,7 +1846,6 @@ impl App {
                 .insert(self.thread_view_key(thread_id), input);
         }
         self.save_active_thread_state().await;
-        self.park_dot();
         self.refresh_transcript_document_links();
         tui.clear_pending_history_lines();
         let docked_resume = matches!(
@@ -1981,12 +1929,9 @@ impl App {
             ThreadAttachPresentation::Fresh | ThreadAttachPresentation::FreshWithDraft
         ) {
             self.chat_widget.mark_fresh_task(&started);
-            // FreshWithDraft inherits its provisional replay at the handoff.
+            // FreshWithDraft becomes eligible at the draft handoff.
             if matches!(presentation, ThreadAttachPresentation::Fresh) {
-                self.chat_widget
-                    .empty_state_animation
-                    .borrow_mut()
-                    .start_fresh();
+                self.chat_widget.first_screen_eligible.set(true);
             }
         }
         self.chat_widget

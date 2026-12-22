@@ -55,7 +55,6 @@ use crate::bottom_pane::ApprovalRequest;
 use crate::bottom_pane::StatusLineItem;
 use crate::bottom_pane::TerminalTitleItem;
 use crate::chatwidget::AstraModelPickerAction;
-use crate::chatwidget::ConfiguredPetLoadGeneration;
 use crate::chatwidget::ConnectorScopeGeneration;
 use crate::chatwidget::ThreadUsageOutcome;
 use crate::chatwidget::UserMessage;
@@ -67,23 +66,8 @@ use codex_features::Feature;
 use codex_plugin::PluginCapabilitySummary;
 use codex_protocol::config_types::CollaborationModeMask;
 use codex_protocol::models::ActivePermissionProfile;
-use codex_realtime_webrtc::StartedRealtimeWebrtcSession;
 
 use crate::history_cell::HistoryCell;
-
-#[derive(Debug)]
-pub(crate) struct RealtimeWebrtcStartupFailure {
-    pub message: String,
-    pub cause: codex_realtime_webrtc::ConnectionError,
-}
-
-/// Global voice controls always apply to the one call's owner.
-#[derive(Clone, Copy, Debug)]
-pub(crate) enum VoiceControl {
-    Toggle,
-    Stop,
-    Mute,
-}
 
 /// Confirmed server lifecycle operations available from the agents dashboard.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -348,8 +332,6 @@ impl std::fmt::Debug for OriginRequestHandle {
 #[allow(clippy::large_enum_variant)]
 #[derive(Debug)]
 pub(crate) enum AppEvent {
-    /// The local operating system is entering sleep.
-    SystemSleep,
     ThreadViewEvent {
         view_id: crate::backend_id::ThreadViewId,
         event: Box<AppEvent>,
@@ -361,7 +343,6 @@ pub(crate) enum AppEvent {
         event: Box<AppEvent>,
     },
     StatuslineRead(crate::chatwidget::StatuslineReadEvent),
-    Dot(crate::dot::Event),
     AccountEmailLoaded {
         chatgpt_identity: Option<(String, String)>,
         request_id: uuid::Uuid,
@@ -1216,44 +1197,6 @@ pub(crate) enum AppEvent {
         url: String,
     },
 
-    /// Open the current thread in Codex Desktop.
-    OpenDesktopThread {
-        thread_id: ThreadId,
-    },
-
-    /// Persist a pet selection and reload the ambient pet.
-    PetSelected {
-        pet_id: String,
-    },
-
-    /// Persist terminal pets as disabled and remove the ambient pet.
-    PetDisabled,
-
-    /// Start loading the side preview for the pet picker.
-    PetPreviewRequested {
-        pet_id: String,
-    },
-
-    /// Result of loading the side preview for the pet picker.
-    PetPreviewLoaded {
-        request_id: u64,
-        result: Result<crate::pets::AmbientPet, String>,
-    },
-
-    /// Result of loading the selected ambient pet before config persistence.
-    PetSelectionLoaded {
-        request_id: u64,
-        pet_id: String,
-        result: Result<Option<crate::pets::AmbientPet>, String>,
-    },
-
-    /// Result of restoring the configured ambient pet during startup.
-    ConfiguredPetLoaded {
-        generation: ConfiguredPetLoadGeneration,
-        pet_id: String,
-        result: Result<Option<crate::pets::AmbientPet>, String>,
-    },
-
     /// Refresh app connector state and mention bindings.
     RefreshConnectors {
         force_refetch: bool,
@@ -1581,32 +1524,6 @@ pub(crate) enum AppEvent {
         turn_id: String,
     },
 
-    /// Move visible completed voice captions into history in one app event.
-    CommitRealtimeTranscriptHistory,
-
-    VoiceControl {
-        thread_id: Option<ThreadId>,
-        control: VoiceControl,
-    },
-    RealtimeConversationStateChanged,
-    ResetRemovedVoice(
-        ThreadKey,
-        ThreadId,
-        Option<CancellationToken>,
-        tokio::sync::oneshot::Sender<bool>,
-    ),
-    RealtimeSleepStopTimeout {
-        thread_id: ThreadId,
-        attempt_id: u64,
-    },
-    RealtimeSessionLockStopped {
-        thread_id: ThreadId,
-    },
-    BackgroundVoiceError {
-        thread_id: ThreadId,
-        message: String,
-    },
-
     /// Finish buffering initial resume replay after all replay events have been queued.
     EndInitialHistoryReplayBuffer,
 
@@ -1694,45 +1611,6 @@ pub(crate) enum AppEvent {
         action: AstraModelPickerAction,
     },
 
-    /// Result of creating a TUI-owned WebRTC offer for an active thread.
-    RealtimeWebrtcOfferCreated {
-        thread_id: ThreadId,
-        attempt_id: u64,
-        result: Result<StartedRealtimeWebrtcSession, RealtimeWebrtcStartupFailure>,
-    },
-
-    /// Provider negotiation completed for this local voice startup attempt.
-    RealtimeCallCreated {
-        thread_id: ThreadId,
-        attempt_id: u64,
-        result: color_eyre::Result<crate::realtime_call::CreatedCall>,
-    },
-
-    /// Cloud accepted or rejected the sideband attachment for this voice attempt.
-    CloudRealtimeAttached {
-        thread_id: ThreadId,
-        attempt_id: u64,
-        result: color_eyre::Result<()>,
-    },
-
-    CloudRealtimeStopFailed {
-        thread_id: ThreadId,
-        attempt_id: u64,
-        error: color_eyre::Report,
-    },
-
-    /// Result of establishing the WebRTC connection for an active voice attempt.
-    RealtimeWebrtcConnected {
-        thread_id: ThreadId,
-        attempt_id: u64,
-        result: Result<(), codex_realtime_webrtc::ConnectionError>,
-    },
-
-    /// Stop voice on its original thread after its chat widget is replaced.
-    StopRealtimeConversation {
-        thread_id: ThreadId,
-    },
-
     /// Finish a settings selection after its preceding update events have been applied.
     SettingsSelectionClosed,
     /// Run after any nested settings events emitted while handling the close event.
@@ -1771,40 +1649,6 @@ pub(crate) enum AppEvent {
 
     /// Show the cyber auto-review notice after the model selection confirmation.
     CyberModelAutoReviewNotice,
-
-    OpenRealtimeSettings,
-    OpenRealtimeSoundDevices,
-    OpenRealtimeVoices,
-    OpenRealtimeDevicePicker {
-        kind: codex_realtime_webrtc::AudioDeviceKind,
-    },
-    OpenRealtimeInputChannels {
-        device: codex_realtime_webrtc::AudioDevice,
-    },
-    RealtimeDevicesListed {
-        origin: Option<ThreadId>,
-        kind: codex_realtime_webrtc::AudioDeviceKind,
-        result: Result<Vec<codex_realtime_webrtc::AudioDevice>, String>,
-    },
-    PersistRealtimeDevice {
-        kind: codex_realtime_webrtc::AudioDeviceKind,
-        name: Option<String>,
-    },
-    PersistRealtimeInputChannel {
-        channel: Option<codex_config::config_toml::MicrophoneChannels>,
-    },
-
-    RealtimeVoicesLoaded {
-        origin: Option<ThreadId>,
-        result: anyhow::Result<codex_app_server_protocol::AccountVoiceSettingsReadResponse>,
-    },
-    PersistRealtimeVoiceSelection {
-        voice: codex_app_server_protocol::AccountVoiceOption,
-    },
-    RealtimeVoiceSaved {
-        origin: Option<ThreadId>,
-        result: anyhow::Result<String>,
-    },
 
     /// Toggle the service tier staged for the next Cloud submission.
     ToggleCloudServiceTier {
@@ -2246,8 +2090,6 @@ pub(crate) enum AppEvent {
         context: String,
         action: String,
     },
-
-    YearRecap(crate::chatwidget::year_recap::Action),
 
     /// Generate a recap for the displayed idle thread at the user's request.
     GenerateRecap {

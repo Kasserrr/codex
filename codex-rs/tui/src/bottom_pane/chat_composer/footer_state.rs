@@ -104,9 +104,6 @@ pub(crate) struct ComposerRenderOptions<'a> {
     pub(crate) stream_interrupt_key: Option<ShortcutHint>,
     pub(crate) working_tip: Option<&'a crate::turn_tip::TurnTip>,
     pub(crate) warning_count: usize,
-    pub(crate) textarea_right_reserve: u16,
-    /// Part of the text reserve that must also stay outside the painted surface.
-    pub(crate) surface_right_reserve: u16,
     /// Fullscreen scales the footer cap with the composer budget. Inline scrollback allows two rows.
     pub(crate) separate_status_line: bool,
     /// A centered dialog owns input while the composer is painted behind it.
@@ -116,7 +113,6 @@ pub(crate) struct ComposerRenderOptions<'a> {
     /// The workspace paints the open Presets menu over the completed frame.
     pub(crate) floating_shortcuts: bool,
     pub(crate) unfocused: bool,
-    pub(crate) dot_reply_panel: bool,
     pub(crate) command_popup_placement: CommandPopupPlacement,
     pub(crate) footer: Option<&'a TranscriptFooter>,
 }
@@ -150,10 +146,6 @@ impl super::ChatComposer {
                 history_search: self.footer.history_search_key,
                 reasoning_down: self.footer.reasoning_down_key,
                 reasoning_up: self.footer.reasoning_up_key,
-                toggle_voice: self
-                    .footer
-                    .toggle_voice_key
-                    .filter(|_| self.voice_command_enabled && !self.side_conversation_active),
             },
             active_agent_label: self.footer.active_agent_label.clone(),
         }
@@ -246,10 +238,8 @@ impl super::ChatComposer {
             .map(|items| if items.is_empty() { 0 } else { 1 })
     }
 
-    pub(crate) fn empty_state_composer(
-        &self,
-    ) -> Option<crate::empty_state_animation::ComposerState> {
-        use crate::empty_state_animation::ComposerState;
+    pub(crate) fn empty_state_composer(&self) -> Option<crate::empty_state::ComposerState> {
+        use crate::empty_state::ComposerState;
 
         let composer = match self.footer_mode() {
             FooterMode::ComposerEmpty if self.is_in_paste_burst() => Some(ComposerState::Draft),
@@ -494,7 +484,6 @@ pub(super) struct FooterState {
     pub(super) history_search_key: Option<ShortcutHint>,
     pub(super) reasoning_down_key: Option<ShortcutHint>,
     pub(super) reasoning_up_key: Option<ShortcutHint>,
-    pub(super) toggle_voice_key: Option<ShortcutHint>,
 }
 
 #[derive(Clone, Debug)]

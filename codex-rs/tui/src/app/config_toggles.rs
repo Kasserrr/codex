@@ -136,14 +136,10 @@ impl App {
             widget.refresh_connector_mentions(/*force_refresh*/ true);
             widget
         } else {
-            let Some((_, view)) = self
-                .thread_views
-                .iter_including_voice_mut(&mut self.background_voice)
-                .find(|(key, view)| {
-                    key.map_or(selected, |key| key.backend_id) == owner
-                        && view.chat_widget.view_id() == &editor
-                })
-            else {
+            let Some((_, view)) = self.thread_views.iter_mut().find(|(key, view)| {
+                key.map_or(selected, |key| key.backend_id) == owner
+                    && view.chat_widget.view_id() == &editor
+            }) else {
                 return;
             };
             &mut view.chat_widget

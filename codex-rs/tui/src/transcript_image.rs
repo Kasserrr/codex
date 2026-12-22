@@ -21,10 +21,9 @@ use image::RgbaImage;
 use ratatui::layout::Rect;
 
 use crate::image_decode::Preview;
-use crate::pets::ImageProtocol;
-use crate::pets::KittyPlacement;
+use crate::image_protocol::ImageProtocol;
+use crate::image_protocol::KittyPlacement;
 
-// Separate from the two image ids reserved for pets (0xC0DE and 0xC0DF).
 pub(crate) const FIRST_IMAGE_ID: u32 = 0xC100;
 
 pub(crate) struct ImagePlacement {
@@ -241,7 +240,7 @@ impl TranscriptImage {
                 ImageProtocol::Kitty => {
                     let mut png = std::io::Cursor::new(Vec::new());
                     DynamicImage::ImageRgba8(cropped).write_to(&mut png, ImageFormat::Png)?;
-                    crate::pets::kitty_transmit_png_bytes(
+                    crate::image_protocol::kitty_transmit_png_bytes(
                         png.get_ref(),
                         self.columns,
                         area.height,
@@ -253,7 +252,7 @@ impl TranscriptImage {
                     let mut png = tempfile::Builder::new().suffix(".png").tempfile()?;
                     DynamicImage::ImageRgba8(cropped).write_to(&mut png, ImageFormat::Png)?;
                     png.flush()?;
-                    let command = crate::pets::kitty_transmit_png_file_with_id(
+                    let command = crate::image_protocol::kitty_transmit_png_file_with_id(
                         png.path(),
                         self.columns,
                         area.height,
@@ -262,9 +261,11 @@ impl TranscriptImage {
                     file = Some(png);
                     command.into_bytes()
                 }
-                ImageProtocol::Sixel => {
-                    crate::pets::encode_rgba(cropped.as_raw(), cropped.width(), cropped.height())?
-                }
+                ImageProtocol::Sixel => crate::image_protocol::encode_rgba(
+                    cropped.as_raw(),
+                    cropped.width(),
+                    cropped.height(),
+                )?,
             })
         })();
         let Ok(payload) = payload else {

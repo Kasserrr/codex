@@ -74,10 +74,7 @@ impl App {
         let mut changed = false;
         let selected = self.thread_views.current_key();
         let metadata = Arc::clone(&self.chat_widget.collab_agent_metadata);
-        for (key, view) in self
-            .thread_views
-            .iter_including_voice_mut(&mut self.background_voice)
-        {
+        for (key, view) in self.thread_views.iter_mut() {
             if view.parked.is_some() && key != selected {
                 continue;
             }

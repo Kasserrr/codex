@@ -20,7 +20,7 @@ pub(crate) const MAX_PASTED_IMAGE_BYTES: u64 = 1024 * 1024 * 1024;
 
 /// Hold unsent copies for the TUI session, including drafts restored by path.
 #[derive(Debug, Default)]
-pub(crate) struct PastedImages(Mutex<HashMap<PathBuf, (tempfile::TempPath, std::ffi::OsString)>>);
+pub(crate) struct PastedImages(Mutex<HashMap<PathBuf, tempfile::TempPath>>);
 
 impl PastedImages {
     pub(crate) fn copy(
@@ -32,7 +32,7 @@ impl PastedImages {
             .extension()
             .map(|extension| format!(".{}", extension.to_string_lossy()))
             .unwrap_or_default();
-        Ok(self.register(Self::stage(source, &suffix, Ok)?, source_path))
+        Ok(self.register(Self::stage(source, &suffix, Ok)?))
     }
 
     // Hand off the cleanup guard before the possibly long write. A cancelled job drops it immediately.
@@ -56,35 +56,16 @@ impl PastedImages {
     }
 
     pub(crate) fn register_clipboard(&self, files: Vec<tempfile::TempPath>) -> Vec<PathBuf> {
-        files
-            .into_iter()
-            .map(|file| self.register(file, Path::new("image.png")))
-            .collect()
+        files.into_iter().map(|file| self.register(file)).collect()
     }
 
-    fn register(&self, tmp: tempfile::TempPath, source_path: &Path) -> PathBuf {
+    fn register(&self, tmp: tempfile::TempPath) -> PathBuf {
         let path = tmp.to_path_buf();
         self.0
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .insert(
-                path.clone(),
-                (tmp, source_path.file_name().unwrap_or_default().to_owned()),
-            );
+            .insert(path.clone(), tmp);
         path
-    }
-
-    /// Only publish the original basename. The staged path stays private and identifies the bytes.
-    pub(crate) fn filename(&self, path: &Path) -> Option<String> {
-        let images = self
-            .0
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
-        let name = match images.get(path) {
-            Some((_, name)) => name.as_os_str(),
-            None => path.file_name()?,
-        };
-        name.to_str().map(str::to_owned)
     }
 
     pub(crate) fn clear(&self) {
@@ -101,7 +82,7 @@ impl PastedImages {
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .remove(path);
-        if let Some((copy, _)) = copy
+        if let Some(copy) = copy
             && let Err(mut err) = copy.keep()
         {
             err.path.disable_cleanup(/*disable_cleanup*/ true);

@@ -418,9 +418,9 @@ pub enum Feature {
     /// Requirements-only gate: this should be set from requirements, not user config.
     /// Permission does not establish Voice availability or provider support.
     InAppVoice,
-    /// Allow clients to offer pets. This does not select or show a pet.
+    /// Removed compatibility flag. Terminal pets are no longer available.
     Pets,
-    /// Allow creating custom pets. Clients must also check that pets are allowed.
+    /// Removed compatibility flag. Terminal pets are no longer available.
     PetsCreation,
     /// Allow desktop apps to run local automations.
     ///
@@ -565,7 +565,7 @@ pub enum Feature {
     RolloutBudget,
     /// Append trusted response configuration items when the selected reasoning effort changes.
     ReasoningEffortOverride,
-    /// Enable Dot conversations in the terminal interface.
+    /// Removed compatibility flag. Dot conversations are no longer available in the terminal.
     TuiDots,
     /// Add current-time reminders to model-visible context.
     CurrentTimeReminder,
@@ -595,7 +595,7 @@ pub enum Feature {
     UltrafastMode,
     /// Enable explicitly requested model changes for later step captures.
     StepModelSwitching,
-    /// Removed compatibility flag. TUI voice availability follows platform support.
+    /// Removed compatibility flag. Voice conversations are no longer available in the terminal.
     RealtimeConversation,
     /// Prevent idle system sleep while a turn is actively running.
     PreventIdleSleep,
@@ -2414,15 +2414,15 @@ pub const FEATURES: &[FeatureSpec] = &[
         id: Feature::Pets,
         audience: Audience::General,
         key: "pets",
-        stage: Stage::Stable,
-        default_enabled: true,
+        stage: Stage::Removed,
+        default_enabled: false,
     },
     FeatureSpec {
         id: Feature::PetsCreation,
         audience: Audience::General,
         key: "pets_creation",
-        stage: Stage::Stable,
-        default_enabled: true,
+        stage: Stage::Removed,
+        default_enabled: false,
     },
     FeatureSpec {
         id: Feature::InAppLocalAutomation,
@@ -2890,7 +2890,7 @@ pub const FEATURES: &[FeatureSpec] = &[
         id: Feature::TuiDots,
         audience: Audience::General,
         key: "tui_dots",
-        stage: Stage::UnderDevelopment,
+        stage: Stage::Removed,
         default_enabled: false,
     },
     FeatureSpec {

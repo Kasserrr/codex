@@ -187,7 +187,6 @@ impl App {
 
     pub(super) fn backend_draft(&self) -> Option<ThreadId> {
         self.current_blank_editor()
-            .filter(|_| self.voice_owner_thread_id().is_none())
     }
 
     pub(super) fn current_blank_editor(&self) -> Option<ThreadId> {
@@ -251,9 +250,6 @@ impl App {
             || self.reject_pending_permission_root_switch()
         {
             return Ok(());
-        }
-        if self.voice_owner_thread_id().is_some() {
-            return Err("End the voice call before switching.".into());
         }
         let displayed_thread = self.current_displayed_thread_id();
         let outgoing_owner = self.selected_backend_id();
@@ -922,10 +918,6 @@ impl App {
             if self.windows_sandbox_blocks_thread_switch()
                 || self.reject_pending_permission_root_switch()
             {
-                return Ok(AppRunControl::Continue);
-            }
-            if self.voice_owner_thread_id().is_some() {
-                self.add_session_picker_error("End the voice call before switching.".into());
                 return Ok(AppRunControl::Continue);
             }
             let Some(settings) = backends.settings.get(&owner).cloned() else {

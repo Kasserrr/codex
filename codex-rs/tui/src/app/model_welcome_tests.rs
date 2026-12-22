@@ -18,60 +18,6 @@ use pretty_assertions::assert_eq;
 use serde_json::json;
 
 #[test]
-fn blossom_dots_arrive_before_the_star_stops() {
-    let screen = Rect::from(Size::new(/*width*/ 84, /*height*/ 31));
-    let mut blossom = EmptyStateAnimation::default();
-    blossom.start_fresh();
-    let mut previous = Buffer::empty(screen);
-    let free = Rect::new(/*x*/ 0, /*y*/ 4, screen.width, /*height*/ 21);
-    let motion = crate::motion::MotionMode::Animated;
-    let draft = Some(ComposerState::Draft);
-    blossom.render_first_screen(screen, free, &mut previous, draft, motion);
-    let origin = blossom.visible_stage().unwrap();
-    assert_eq!(origin.bottom(), free.bottom());
-    let sky = Rect::new(origin.x, origin.y + 3, origin.width, /*height*/ 15);
-    let draw = |seconds| {
-        let mut frame = Buffer::empty(screen);
-        let elapsed = Some(Duration::from_secs_f64(seconds));
-        let source = Some((origin, &blossom));
-        let model = "gpt-1.1-demo";
-        let delay = star::render(sky, &mut frame, elapsed, Duration::ZERO, source, model);
-        (frame, delay)
-    };
-    assert_eq!(draw(0.0).0, previous);
-    // A late palette reply must not recolor the source of the handoff.
-    let colors = crate::terminal_palette::DefaultColors {
-        fg: Some((0, 0, 0)),
-        bg: (255, 255, 255),
-    };
-    crate::terminal_palette::with_test_palette(Some(colors), || assert_eq!(draw(0.0).0, previous));
-    let landed = buffer_text(&draw(4.4).0);
-    assert_eq!(draw(4.4 - 1e-9).0, draw(4.4).0);
-    assert_ne!(buffer_text(&draw(1.7).0), landed);
-    assert_ne!(buffer_text(&draw(5.7).0), landed);
-    let (still, tick) = draw(7.4);
-    // The field keeps moving beneath the flat, clockwise turn.
-    let midway = draw(5.9).0;
-    let mut diff = midway.diff_iter(&still);
-    assert!(diff.any(|(x, y, cell)| y >= sky.y + 9 && cell.symbol() != midway[(x, y)].symbol()));
-    let digits = |frame: &Buffer| {
-        [20, 33].map(|dx| {
-            let mut rows = (1..7)
-                .filter(|&dy| (0..8).any(|i| frame[(sky.x + dx + i, sky.y + dy)].symbol() != " "));
-            let top = rows.next().unwrap();
-            (top, rows.next_back().unwrap() - top + 1)
-        })
-    };
-    let [(left, h1), (right, h2)] = digits(&draw(6.7).0);
-    assert!(left > right && h1.abs_diff(h2) <= 1);
-    let [left, right] = digits(&still);
-    assert_eq!(left, right);
-    assert_ne!(buffer_text(&still), landed);
-    assert_eq!(still, draw(17.4).0);
-    assert_eq!(tick, Some(Duration::from_millis(200)));
-}
-
-#[test]
 fn settled_welcome_keeps_a_few_lights_moving_even_with_a_draft() {
     let tick = Some(Duration::from_millis(200));
     let day = Duration::from_secs(86_400);
@@ -81,8 +27,7 @@ fn settled_welcome_keeps_a_few_lights_moving_even_with_a_draft() {
         let paint = |entrance, sky_time| {
             let mut buffer = Buffer::empty(area);
             let delay = crate::terminal_palette::with_test_palette(/*colors*/ None, || {
-                let source = None;
-                star::render(area, &mut buffer, entrance, sky_time, source, model)
+                star::render(area, &mut buffer, entrance, sky_time, model)
             });
             (buffer, delay)
         };
@@ -175,7 +120,7 @@ async fn fresh_and_resumed_trials_only_accept_a_visible_action() -> Result<()> {
     model.id.clone_from(&model.model);
     let widget = &mut app.chat_widget;
     widget.model_welcome = Some(ModelWelcome::default());
-    widget.empty_state_animation.borrow_mut().start_fresh();
+    widget.first_screen_eligible.set(true);
     let mut quota = serde_json::json!({"primary":{"usedPercent":92,"windowDurationMins":300}});
     widget.on_rate_limit_snapshot(serde_json::from_value(quota.clone())?);
     let mut tui = tui::test_support::make_test_tui_with_size(Size::new(width, /*height*/ 38))?;
@@ -223,11 +168,9 @@ async fn fresh_and_resumed_trials_only_accept_a_visible_action() -> Result<()> {
     app.chat_widget.apply_external_edit("draft ".repeat(20));
     draw(&mut app, &mut tui, width)?;
     assert_eq!(app.presented_trial().unwrap().0.started, Some(start));
-    assert!(app.presented_trial().unwrap().0.drift.is_some());
     app.chat_widget.apply_external_edit(String::new());
     draw(&mut app, &mut tui, width / 2)?;
     draw(&mut app, &mut tui, width)?;
-    assert!(app.presented_trial().unwrap().0.drift.is_none());
     let store = app.active_thread_channel().unwrap().store.clone();
     store.lock().await.set_active_turn_id("other client".into());
     assert!(!app.try_model_welcome(&mut tui, &mut server, &tab()).await);
@@ -258,9 +201,6 @@ async fn fresh_and_resumed_trials_only_accept_a_visible_action() -> Result<()> {
     insta::assert_snapshot!("welcome_while_drafting", draft_welcome);
     app.chat_widget.apply_external_edit(String::new());
     let widget = &mut app.chat_widget;
-    let support = crate::pets::PetImageSupport::Supported(crate::pets::ImageProtocol::Kitty);
-    widget.set_pet_image_support_for_tests(support);
-    widget.install_test_ambient_pet_for_tests(/*animations_enabled*/ false);
     widget.set_plan_mode_reasoning_effort(Some(ReasoningEffort::Max));
     let (priority, speed) = (Some("priority".to_owned()), Some("default".to_owned()));
     widget.set_service_tier(speed.clone());
@@ -426,7 +366,7 @@ async fn fresh_and_resumed_trials_only_accept_a_visible_action() -> Result<()> {
     let inline = draw(&mut app, &mut tui, width)?;
     assert!(!app.can_read_terminal_after_thread_switch(&tui, &events));
     let hint = inline.lines().find(|s| s.contains("Try in")).unwrap();
-    assert!(reserved < width && hint.chars().count() < usize::from(reserved));
+    assert!(hint.chars().count() < usize::from(reserved));
     insta::assert_snapshot!(hint, @"✶ GPT-6.3 Astra · tab  Try in this thread");
 
     tui.set_owned_screen(/*owned*/ true)?;

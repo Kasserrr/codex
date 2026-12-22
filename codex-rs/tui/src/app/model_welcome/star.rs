@@ -1,4 +1,4 @@
-//! Blossom dots land in a moving starfield. The foreground turns into the model number
+//! A star settles into a moving starfield. The foreground turns into the model number
 //! in the screen plane while the camera glides over the curved horizon.
 
 use std::f64::consts::FRAC_PI_2;
@@ -10,7 +10,6 @@ use ratatui::layout::Rect;
 use ratatui::style::Color;
 use ratatui::style::Style;
 
-use crate::empty_state_animation::EmptyStateAnimation;
 use crate::terminal_palette;
 use crate::terminal_palette::StdoutColorLevel;
 use crate::terminal_palette::indexed_color;
@@ -18,8 +17,7 @@ use crate::terminal_palette::indexed_color;
 pub(super) const WIDTH: u16 = 60;
 pub(super) const HEIGHT: u16 = 15;
 const STAR: usize = 41;
-const DRIFT: f64 = 4.4;
-const TURN: f64 = 3.0;
+const ENTRANCE: f64 = 2.4;
 const MORPH: f64 = 1.9;
 const BITS: [u8; 8] = [1, 8, 2, 16, 4, 32, 64, 128];
 
@@ -159,7 +157,6 @@ pub(super) fn render(
     buffer: &mut Buffer,
     entrance: Option<Duration>,
     sky_time: Duration,
-    blossom: Option<(Rect, &EmptyStateAnimation)>,
     model: &str,
 ) -> Option<Duration> {
     if area.is_empty()
@@ -169,30 +166,22 @@ pub(super) fn render(
     {
         return None;
     }
-    let seconds = if blossom.is_some() { DRIFT + TURN } else { 2.4 };
+    let seconds = ENTRANCE;
     let duration = Duration::from_secs_f64(seconds);
     let time = entrance.unwrap_or(duration).as_secs_f64().min(seconds);
     let progress = time / seconds;
     let phase = (sky_time.as_secs_f64() / 8.0).fract();
-    let flight = blossom.filter(|_| time < DRIFT);
     let remaining = seconds - time;
-    let angle = if blossom.is_some() {
-        FRAC_PI_2 * (remaining / TURN).powf(1.4)
-    } else {
-        FRAC_PI_2 * (remaining / seconds).powi(3)
-    };
+    let angle = FRAC_PI_2 * (remaining / seconds).powi(3);
     let width = f64::from(area.width);
     let rows = f64::from(area.height);
     let radius = (rows * 0.93).min(width * 0.30);
-    // A fixed quarter turn keeps particle destinations stable as the star moves.
-    let pose = if flight.is_some() { FRAC_PI_2 } else { angle };
     let version = glyphs(model);
     let digits = version.filter(|_| remaining <= MORPH);
-    let mark = mark(area, radius, digits, remaining, pose);
+    let mark = mark(area, radius, digits, remaining, angle);
     let styles = palette();
     let t = (remaining / (seconds * 0.80)).min(1.0);
-    let travel = t * t * (3.0 - 2.0 * t) * if blossom.is_some() { 1.0 } else { 0.4 };
-    let mut lights = Vec::new();
+    let travel = t * t * (3.0 - 2.0 * t) * 0.4;
     let mut sky = [[(0u8, 0u8); WIDTH as usize]; HEIGHT as usize];
     for y in 0..4 * area.height {
         for x in 0..2 * area.width {
@@ -237,10 +226,6 @@ pub(super) fn render(
                 4.0 * rows * (0.58 + 0.30 * sx * sx + depth / (1.0 + z))
             };
             let ax = width * (1.0 + sx);
-            if flight.is_some() {
-                // Pair by fixed landing site even while its projection moves.
-                lights.push(([i32::from(x), i32::from(y)], Some([ax, sy])));
-            }
             let (x, y) = (ax.round() as usize, sy.round() as usize);
             let (dots, light) = &mut sky[y / 4][x / 2];
             *dots |= BITS[y % 4 * 2 + x % 2];
@@ -248,84 +233,19 @@ pub(super) fn render(
         }
     }
     for y in 0..area.height {
-        let gleam = time > DRIFT
-            && time < seconds
-            && (TAU * ((time - DRIFT) * 2.0 / TURN - f64::from(y) * 0.1)).sin() > 0.86;
         for x in 0..area.width {
             let face = mark[usize::from(y)][usize::from(x)];
             let (dots, light) = &mut sky[usize::from(y)][usize::from(x)];
             if face != 0 {
-                *light = if gleam { 40 } else { STAR as u8 };
+                *light = STAR as u8;
             }
-            if flight.is_some() {
-                lights.extend(unpack(x, y, face).map(|pos| (pos, None)));
-            } else if let Some(cell) = buffer.cell_mut((area.x + x, area.y + y)) {
+            if let Some(cell) = buffer.cell_mut((area.x + x, area.y + y)) {
                 cell.reset();
                 let dots = *dots | face;
                 if dots != 0 {
                     cell.set_char(char::from_u32(0x2800 + u32::from(dots)).unwrap_or(' '))
                         .set_style(styles[usize::from(*light)]);
                 }
-            }
-        }
-    }
-    if let Some((origin, source)) = flight {
-        let mut seeds = Vec::new();
-        source.paint_dots(origin, |x, y, dots, ink| {
-            seeds.extend(unpack(x, y, dots).map(|pos| (pos, ink)))
-        });
-        if seeds.is_empty() || lights.is_empty() {
-            return render(
-                area, buffer, entrance, sky_time, /*blossom*/ None, model,
-            );
-        }
-        let bounds = origin.union(area);
-        let rotate = turn(angle);
-        for (i, (seed, end)) in pairs(seeds, lights).enumerate() {
-            let ([x, y], ink) = seed;
-            let ([u, v], projected) = end;
-            let dx = f64::from(x) - f64::from(origin.x) * 2.0 - f64::from(origin.width);
-            let dy = f64::from(y) - f64::from(origin.y) * 4.0 - f64::from(origin.height) * 2.0;
-            let bx = f64::from(u) - width;
-            let speed = noise(i as u32);
-            let (gx, gy, light, finish) = if let Some([gx, gy]) = projected {
-                let light = sky[gy.round() as usize / 4][gx.round() as usize / 2].1;
-                let finish = (0.52 + 0.004 * bx.abs() + 0.27 * speed).min(1.0);
-                (gx, gy, usize::from(light), finish)
-            } else {
-                let cy = (rows * 1.12).round();
-                let [nx, ny] = rotate(cy - f64::from(v), bx);
-                (width + nx, cy + ny, STAR, 0.48 + 0.12 * speed)
-            };
-            let tx = gx - f64::from(x - 2 * i32::from(area.x));
-            let ty = gy - f64::from(y - 4 * i32::from(area.y));
-            let q = (time / (DRIFT * finish)).min(1.0);
-            let q = q * q * (3.0 - 2.0 * q);
-            let arrive = q * q * (2.0 - q);
-            let coast = (TAU * 0.5 * q).sin() * (0.4 + 0.65 * noise(i as u32 + 1));
-            let curl = (0.68 * q - 0.17) * coast;
-            let vx = 0.54 * dx - 0.56 * dy;
-            let vy = 0.26 * dy + 0.52 * dx;
-            // Nearby ribbons open further, then return to the same plane on arrival.
-            let z = coast * (0.24 * (0.11 * dx + 0.09 * dy).sin() + 0.09 * (speed - 0.5));
-            let parallax = |base: f64, drift: f64| (z * base + drift) / (1.0 - z);
-            let slide = parallax(dx + arrive * tx, coast * vx - curl * vy);
-            let px = x + (arrive * tx + slide).round() as i32;
-            // Slow vertical drift near the caption instead of piling dots up against it.
-            let line = f64::from(y) + arrive * ty;
-            let bend = parallax(dy + arrive * ty, coast * vy + curl * vx);
-            let edge = if bend < 0.0 { bounds.y } else { area.bottom() };
-            let room = (4.0 * f64::from(edge) - line).abs().max(1.0);
-            let py = (line + room * (bend / room).tanh()).round() as i32;
-            let px = px.clamp(2 * i32::from(bounds.x), 2 * i32::from(bounds.right()) - 1);
-            let py = py.clamp(4 * i32::from(bounds.y), 4 * i32::from(area.bottom()) + 3);
-            if let Some(cell) = buffer.cell_mut(((px / 2) as u16, (py / 4) as u16)) {
-                let mask = cell.symbol().chars().next().unwrap_or(' ') as u32;
-                let bit = BITS[(py % 4 * 2 + px % 2) as usize];
-                let lit = q > 0.18 + 0.40 * speed;
-                cell.reset();
-                cell.set_char(char::from_u32(mask.max(0x2800) | u32::from(bit)).unwrap_or(' '))
-                    .set_style(if lit { styles[light] } else { ink });
             }
         }
     }

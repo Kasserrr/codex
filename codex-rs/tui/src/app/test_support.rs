@@ -5,7 +5,6 @@
 //! app-owned behavior.
 //! Return the large fixture on the heap so async scenarios do not embed it in their stack frames.
 
-pub(crate) use super::dots::connect_with_stable_fixture_login;
 use super::owned_transcript::tests::buffer_text;
 use super::*;
 use crate::chatwidget::tests::make_chatwidget_manual_with_sender;
@@ -162,7 +161,6 @@ pub(crate) async fn make_test_app() -> Box<App> {
         statusline_metrics: Default::default(),
         provider_writes: HashMap::new(),
         feature_write_lock: Arc::default(),
-        voice_settings_pending: false,
         config_notification_test_generation: 0,
         config_notification_test_pending: None,
         model_catalog: chat_widget.model_catalog(),
@@ -182,7 +180,6 @@ pub(crate) async fn make_test_app() -> Box<App> {
         launch_cwd: config.cwd.to_path_buf(),
         runtime_working_directory_override: None,
         config,
-        realtime_call_client: Arc::default(),
         cli_kv_overrides: Vec::new(),
         harness_overrides: ConfigOverrides::default(),
         loader_overrides: LoaderOverrides::without_managed_config_for_tests(),
@@ -222,7 +219,6 @@ pub(crate) async fn make_test_app() -> Box<App> {
         pending_shutdown_exit_thread_id: None,
         windows_sandbox: WindowsSandboxState::default(),
         threads: Default::default(),
-        background_voice: None,
         cloud_title_shutdown: Default::default(),
         agents_overview: Default::default(),
         saved_openings: Default::default(),

@@ -1,7 +1,7 @@
 //! Only the ordinary composer opts into fresh-thread decoration; other views stay undecorated.
 
 use super::*;
-use crate::empty_state_animation::ComposerState;
+use crate::empty_state::ComposerState;
 
 impl BottomPane {
     pub(crate) fn empty_state_composer(&self) -> Option<ComposerState> {

@@ -13,7 +13,6 @@ mod disclosure;
 mod document;
 pub(crate) use document::DocumentPosition;
 pub(crate) use document::DocumentTarget;
-mod dot_navigation;
 mod follow_control;
 mod footer;
 mod history_scroll;
@@ -112,7 +111,7 @@ enum RenderContent {
 
 /// Shared scrolling and interaction state for compact and detailed transcript presentations.
 pub(crate) struct TranscriptView {
-    pub(crate) image_protocol: Option<crate::pets::ImageProtocol>,
+    pub(crate) image_protocol: Option<crate::image_protocol::ImageProtocol>,
     pub(crate) cell_size: Option<(u32, u32)>,
     pub(crate) bidi_layout: bool,
     pub(crate) agent_links: Option<crate::backend_id::BackendId>,
@@ -148,10 +147,7 @@ pub(crate) struct TranscriptView {
     selection: Option<Selection>,
     select_mode: Option<SelectMode>,
     select_reveal_pending: bool,
-    dot_focus: Option<dot_navigation::Focus>,
-    dot_scroll_layout: Option<Arc<TextLayout>>,
-    measured_dot_frame: Option<u16>,
-    pub(crate) reply_focus: Option<crate::dot::ReplyFocus>,
+    measured_frame: Option<u16>,
     copy_mode: Option<copy_mode::CopyMode>,
     held_reading: Option<ViewSnapshot>,
     search: Search,
@@ -206,10 +202,7 @@ impl Default for TranscriptView {
             selection: None,
             select_mode: None,
             select_reveal_pending: false,
-            dot_focus: None,
-            dot_scroll_layout: None,
-            measured_dot_frame: None,
-            reply_focus: None,
+            measured_frame: None,
             copy_mode: None,
             held_reading: None,
             search: Search::default(),
@@ -282,6 +275,30 @@ impl TranscriptView {
         self.finish_collapse_layout(cells);
     }
 
+    /// Stop measuring as soon as the wrapped text and image rows fill the panel.
+    pub(crate) fn content_height(
+        &mut self,
+        cells: &[Arc<dyn HistoryCell>],
+        width: u16,
+        cap: u16,
+    ) -> u16 {
+        self.measured_frame = Some(self.begin_frame(Rect::new(0, 0, width, cap), cells));
+        self.prepare_width(width);
+        let snapshot = self.snapshot_cells();
+        let cells = snapshot.as_deref().unwrap_or(cells);
+        let mut height = 0;
+        // Conversations can also have a live tail at cells.len().
+        for index in 0..=cells.len() {
+            if let Some(layout) = self.layout(cells, index) {
+                height += layout.row_count();
+                if height >= usize::from(cap) {
+                    return cap;
+                }
+            }
+        }
+        height as u16
+    }
+
     fn begin_frame(&mut self, area: Rect, cells: &[Arc<dyn HistoryCell>]) -> u16 {
         let previous_viewport_height = self.area.height
             + u16::from(self.prompt_header_target.is_some())
@@ -301,9 +318,9 @@ impl TranscriptView {
         current_cells: &[Arc<dyn HistoryCell>],
         content: RenderContent,
     ) {
-        // Replies measures its height before painting. Reuse that frame exactly once.
+        // A caller can measure the content height before painting. Reuse that frame exactly once.
         let previous_viewport_height = self
-            .measured_dot_frame
+            .measured_frame
             .take()
             .unwrap_or_else(|| self.begin_frame(area, current_cells));
         // Keep text under the pointer through a drag or multi-click, even if the page arrives.
@@ -349,7 +366,6 @@ impl TranscriptView {
                 && !self.has_active_interaction()
                 && self.snapshot().is_some_and(|s| s.aligned_y.is_some());
         }
-        self.reanchor_dot_file(cells, /*pending*/ None);
         self.visible.clear();
         let previous = snapshot.clone().or(self.aligned_cells.take());
         if area.is_empty() {
@@ -376,35 +392,6 @@ impl TranscriptView {
             anchor.offset = layout.position_at(row, /*column*/ 0);
             anchor.row_bias = layout.row_for_offset(anchor.offset) as isize - row as isize;
             self.position = Position::Reading(anchor);
-        }
-        if (resized || previous_viewport_height != area.height || select_reveal_pending)
-            && self.selection.is_none()
-            && !self.is_search_editing()
-            && let Some(index) = self
-                .dot_focus
-                .as_ref()
-                .and_then(|focus| focus.index_in(cells))
-            && let Some(layout) = self.layout(cells, index)
-        {
-            // Reflow can leave only a separator visible. Keep the same message in view
-            // without jumping back to the first row of a partially visible long message.
-            let start = self.start(cells);
-            let inset = area.height.saturating_sub(1) as isize;
-            let end = self.move_rows(cells, start.0, start.1, inset);
-            let first = (index, usize::from(layout.separated));
-            let top = if index < start.0 {
-                first
-            } else if first > end {
-                self.move_rows(cells, first.0, first.1, -inset)
-            } else {
-                start
-            };
-            let top = top.min(self.bottom_start(cells));
-            if top != start
-                && let Some(layout) = self.layout(cells, top.0)
-            {
-                self.read_from_row(cells, top.0, top.1, &layout);
-            }
         }
         // Closing a disclosure can leave its reading anchor below the new scroll limit.
         let clamp_start = self.clamp_after_layout
@@ -570,7 +557,6 @@ impl TranscriptView {
         if self.tail_visible {
             self.unseen_activity = false;
         }
-        self.paint_dot_focus(buf, cells);
         self.render_selection(buf);
         if self.history == TranscriptHistoryState::LoadingBeginning && self.is_following() {
             self.scroll(current_cells, /*rows*/ 0);
@@ -950,7 +936,6 @@ impl TranscriptView {
 
     pub(crate) fn jump_to_latest(&mut self) {
         self.disclosure.resume_after_approval = None;
-        self.dot_focus = None;
         self.cancel_search();
         self.cancel_beginning();
         self.position = Position::Latest;
@@ -979,7 +964,6 @@ impl TranscriptView {
         let current_cells = cells;
         let snapshot = self.snapshot_cells();
         let cells = snapshot.as_deref().unwrap_or(cells);
-        self.reanchor_dot_file(cells, /*pending*/ None);
         let start = self.start(cells);
         let (index, row) = self.move_rows(cells, start.0, start.1, rows);
         if rows < 0
@@ -997,13 +981,6 @@ impl TranscriptView {
         // Anchor visible content, not a hidden header that stays ahead of every older page.
         let index = self.next_nonempty(cells, index).unwrap_or(index);
         if rows > 0 && (index, row) >= self.bottom_start(cells) {
-            if self.has_dot_focus() {
-                let (index, row) = self.bottom_start(cells);
-                if let Some(layout) = self.layout(cells, index) {
-                    self.read_from_row(cells, index, row, &layout);
-                }
-                return;
-            }
             if self.selection.is_none() && !self.search.is_active() {
                 self.jump_to_latest();
             } else {
@@ -1019,7 +996,6 @@ impl TranscriptView {
                 && row <= first_row
                 && !self.has_active_interaction()
                 && self.highlight.is_none()
-                && layout.dot_frame.is_none()
                 && self.next_nonempty(cells, /*index*/ 0) == Some(index)
             {
                 // A hidden session header leaves a separator before the first message.
@@ -1043,13 +1019,6 @@ impl TranscriptView {
         row: usize,
         layout: &Arc<TextLayout>,
     ) {
-        // A scroll can run between replacement and paint. Remember the actual
-        // layout used for this anchor instead of interpreting it in the old frame.
-        self.dot_scroll_layout = layout
-            .dot_frame
-            .as_ref()
-            .filter(|frame| !frame.files.is_empty())
-            .map(|_| Arc::clone(layout));
         let offset = layout.position_at(row, /*column*/ 0);
         self.position = Position::Reading(Anchor {
             key: self.entry_key(cells, index),

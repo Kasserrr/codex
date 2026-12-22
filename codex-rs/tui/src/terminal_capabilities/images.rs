@@ -6,26 +6,6 @@ use codex_terminal_detection::TerminalName;
 use codex_terminal_detection::terminal_info;
 use std::env;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum FullscreenGraphics {
-    Inline,
-    Kitty,
-    Quadrants,
-    QuadrantsWithDarkGaps,
-}
-
-/// Full-frame replacements require a direct connection to the terminal.
-pub(crate) fn fullscreen_graphics() -> FullscreenGraphics {
-    match super::direct_terminal_name() {
-        Some(TerminalName::Iterm2) => FullscreenGraphics::Inline,
-        Some(TerminalName::Kitty | TerminalName::Ghostty | TerminalName::Rex) => {
-            FullscreenGraphics::Kitty
-        }
-        Some(TerminalName::AppleTerminal) => FullscreenGraphics::QuadrantsWithDarkGaps,
-        _ => FullscreenGraphics::Quadrants,
-    }
-}
-
 /// Some implementations discard pixel data when the placement is removed.
 pub(crate) fn retains_image_data() -> bool {
     terminal_info().name != TerminalName::Iterm2
@@ -48,64 +28,38 @@ pub enum ImageProtocol {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum PetImageSupport {
+pub(crate) enum ImageSupport {
     Supported(ImageProtocol),
-    Unsupported(PetImageUnsupportedReason),
+    Unsupported(ImageUnsupportedReason),
 }
 
-impl PetImageSupport {
+impl ImageSupport {
     pub(crate) fn protocol(self) -> Option<ImageProtocol> {
         match self {
             Self::Supported(protocol) => Some(protocol),
-            Self::Unsupported(PetImageUnsupportedReason::RequiresVirtualPlacement) => {
+            Self::Unsupported(ImageUnsupportedReason::RequiresVirtualPlacement) => {
                 fullscreen_virtual_image_base().map(|_| ImageProtocol::Kitty)
             }
             Self::Unsupported(_) => None,
         }
     }
-
-    pub(crate) fn unsupported_message(self) -> Option<&'static str> {
-        match self {
-            Self::Supported(_) => None,
-            Self::Unsupported(reason) => self.protocol().is_none().then(|| reason.message()),
-        }
-    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum PetImageUnsupportedReason {
+pub(crate) enum ImageUnsupportedReason {
     RequiresVirtualPlacement,
     UnsafePanePlacement,
     UpgradeRequired,
     Terminal,
 }
 
-impl PetImageUnsupportedReason {
-    fn message(self) -> &'static str {
-        match self {
-            Self::RequiresVirtualPlacement => {
-                "Pets are unavailable in this tmux pane. Use fullscreen Codex with allow-passthrough all, or run Codex outside tmux."
-            }
-            Self::UnsafePanePlacement => {
-                "Pets are disabled in Zellij. Terminal images don’t stay reliably pane-local in Zellij. Run Codex outside Zellij to use pets."
-            }
-            Self::UpgradeRequired => {
-                "Pets require iTerm2 3.6 or newer. Upgrade iTerm2 to use terminal pets."
-            }
-            Self::Terminal => {
-                "Pets aren’t available in this terminal. Terminal pets need image support, and this terminal environment doesn’t expose a supported image protocol. Try a terminal with Kitty graphics or Sixel support, or run Codex outside tmux."
-            }
-        }
-    }
-}
-
-pub(crate) fn detect_pet_image_support() -> PetImageSupport {
+pub(crate) fn detect_image_support() -> ImageSupport {
     if super::is_tmux_session() {
-        return PetImageSupport::Unsupported(PetImageUnsupportedReason::RequiresVirtualPlacement);
+        return ImageSupport::Unsupported(ImageUnsupportedReason::RequiresVirtualPlacement);
     }
 
     if super::zellij_session() {
-        return PetImageSupport::Unsupported(PetImageUnsupportedReason::UnsafePanePlacement);
+        return ImageSupport::Unsupported(ImageUnsupportedReason::UnsafePanePlacement);
     }
 
     image_support_for_terminal_environment(&terminal_info())
@@ -119,7 +73,7 @@ pub(crate) fn wrap_graphics_command(command: &str) -> String {
     super::escaped_dcs(command)
 }
 
-fn image_support_for_terminal_environment(info: &TerminalInfo) -> PetImageSupport {
+fn image_support_for_terminal_environment(info: &TerminalInfo) -> ImageSupport {
     if info.name == TerminalName::Orca {
         return if supports_orca_kitty_graphics(
             info,
@@ -127,21 +81,21 @@ fn image_support_for_terminal_environment(info: &TerminalInfo) -> PetImageSuppor
             env::var("TERM").ok().as_deref(),
             /*sty_present*/ super::screen_active(),
         ) {
-            PetImageSupport::Supported(ImageProtocol::Kitty)
+            ImageSupport::Supported(ImageProtocol::Kitty)
         } else {
-            PetImageSupport::Unsupported(PetImageUnsupportedReason::Terminal)
+            ImageSupport::Unsupported(ImageUnsupportedReason::Terminal)
         };
     }
 
     if env::var_os("KITTY_WINDOW_ID").is_some() {
-        return PetImageSupport::Supported(ImageProtocol::Kitty);
+        return ImageSupport::Supported(ImageProtocol::Kitty);
     }
 
     if env::var_os("WEZTERM_EXECUTABLE").is_some() || env::var_os("WEZTERM_VERSION").is_some() {
-        return PetImageSupport::Supported(ImageProtocol::Kitty);
+        return ImageSupport::Supported(ImageProtocol::Kitty);
     }
 
-    pet_image_support_for_terminal(info)
+    image_support_for_terminal(info)
 }
 
 fn supports_orca_kitty_graphics(
@@ -158,36 +112,34 @@ fn supports_orca_kitty_graphics(
         })
 }
 
-fn pet_image_support_for_terminal(info: &TerminalInfo) -> PetImageSupport {
+fn image_support_for_terminal(info: &TerminalInfo) -> ImageSupport {
     match info.multiplexer {
         Some(Multiplexer::Tmux { .. }) => {
-            return PetImageSupport::Unsupported(
-                PetImageUnsupportedReason::RequiresVirtualPlacement,
-            );
+            return ImageSupport::Unsupported(ImageUnsupportedReason::RequiresVirtualPlacement);
         }
         Some(Multiplexer::Zellij { .. }) => {
-            return PetImageSupport::Unsupported(PetImageUnsupportedReason::UnsafePanePlacement);
+            return ImageSupport::Unsupported(ImageUnsupportedReason::UnsafePanePlacement);
         }
         None => {}
     }
 
     if supports_iterm2_kitty_graphics(info) {
-        return PetImageSupport::Supported(ImageProtocol::KittyLocalFile);
+        return ImageSupport::Supported(ImageProtocol::KittyLocalFile);
     }
 
     if is_iterm2_terminal(info) {
-        return PetImageSupport::Unsupported(PetImageUnsupportedReason::UpgradeRequired);
+        return ImageSupport::Unsupported(ImageUnsupportedReason::UpgradeRequired);
     }
 
     if supports_kitty_graphics(info) {
-        return PetImageSupport::Supported(ImageProtocol::Kitty);
+        return ImageSupport::Supported(ImageProtocol::Kitty);
     }
 
     if supports_sixel(info) {
-        return PetImageSupport::Supported(ImageProtocol::Sixel);
+        return ImageSupport::Supported(ImageProtocol::Sixel);
     }
 
-    PetImageSupport::Unsupported(PetImageUnsupportedReason::Terminal)
+    ImageSupport::Unsupported(ImageUnsupportedReason::Terminal)
 }
 
 fn supports_iterm2_kitty_graphics(info: &TerminalInfo) -> bool {

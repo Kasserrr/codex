@@ -138,14 +138,6 @@ fn should_emit_notification(condition: NotificationCondition, terminal_focused: 
     }
 }
 
-impl Drop for Tui {
-    fn drop(&mut self) {
-        if let Err(err) = self.clear_ambient_pet_image() {
-            tracing::debug!(error = %err, "failed to clear ambient pet image on TUI drop");
-        }
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use std::io::Write as _;
@@ -748,8 +740,6 @@ pub struct Tui {
     pending_history_lines: Vec<PendingHistoryLines>,
     clear_on_draw: Option<DeferredClear>,
     screen_size: ScreenSizePolicy,
-    ambient_pet_image_state: crate::pets::PetImageRenderState,
-    pet_picker_preview_image_state: crate::pets::PetImageRenderState,
     pub(crate) retained_images: Vec<crate::transcript_image::ImagePlacement>,
     alt_saved_viewport: Option<ratatui::layout::Rect>,
     #[cfg(unix)]
@@ -845,8 +835,6 @@ impl Tui {
             pending_history_lines: vec![],
             clear_on_draw: None,
             screen_size: ScreenSizePolicy::default(),
-            ambient_pet_image_state: crate::pets::PetImageRenderState::default(),
-            pet_picker_preview_image_state: crate::pets::PetImageRenderState::default(),
             retained_images: Vec::new(),
             alt_saved_viewport: None,
             #[cfg(unix)]
@@ -1405,16 +1393,7 @@ impl Tui {
                 size.width,
                 size.height,
             ));
-            if self.is_owned_screen()
-                && (self.ambient_pet_image_state.has_sixel_area()
-                    || self.pet_picker_preview_image_state.has_sixel_area())
-            {
-                self.terminal.clear_visible_screen()?;
-                self.ambient_pet_image_state.forget_sixel_area();
-                self.pet_picker_preview_image_state.forget_sixel_area();
-            } else {
-                let _ = self.terminal.clear();
-            }
+            let _ = self.terminal.clear();
         }
         result
     }
@@ -1717,17 +1696,9 @@ impl Tui {
             .suspend_context
             .prepare_resume_action(&mut self.alt_saved_viewport);
 
-        let clear_sixel_on_resize = self.is_owned_screen()
-            && screen_size != self.terminal.last_known_screen_size
-            && (self.ambient_pet_image_state.has_sixel_area()
-                || self.pet_picker_preview_image_state.has_sixel_area());
         // Precompute inline viewport updates that need a cursor-position query before
         // entering the synchronized update, to avoid racing with the event reader.
-        let mut pending_viewport_area = if clear_sixel_on_resize {
-            None
-        } else {
-            self.pending_viewport_area(screen_size)?
-        };
+        let mut pending_viewport_area = self.pending_viewport_area(screen_size)?;
 
         ensure_virtual_terminal_processing()?;
 
@@ -1765,13 +1736,7 @@ impl Tui {
                 )?;
                 area.y = screen_size.height - area.height;
             }
-            if clear_sixel_on_resize {
-                terminal.clear_visible_screen()?;
-                // The clear already erased the Sixel pixels. Cleaning their old
-                // coordinates after the text redraw could overwrite the new layout.
-                self.ambient_pet_image_state.forget_sixel_area();
-                self.pet_picker_preview_image_state.forget_sixel_area();
-            } else if area != terminal.viewport_area {
+            if area != terminal.viewport_area {
                 // On startup, the old viewport can still be empty. Clear from the
                 // new viewport top so stale shell cells do not show through spaces.
                 clear_for_viewport_change(terminal, area)?;
@@ -1808,68 +1773,6 @@ impl Tui {
             })
         })??;
         Ok(())
-    }
-
-    pub fn draw_ambient_pet_image(
-        &mut self,
-        request: Option<crate::pets::AmbientPetDraw>,
-    ) -> std::result::Result<(), crate::pets::PetImageRenderError> {
-        // A missing request must still clear an image drawn before pets were disabled.
-        if request.is_none() && self.ambient_pet_image_state == Default::default() {
-            return Ok(());
-        }
-        if let Err(err) = ensure_virtual_terminal_processing() {
-            return Err(crate::pets::PetImageRenderError::Terminal(err));
-        }
-
-        let terminal = &mut self.terminal;
-        terminal.mark_pet_placeholders(request.as_ref());
-        let state = &mut self.ambient_pet_image_state;
-        stdout().sync_update(|_| {
-            match crate::pets::render_ambient_pet_image(terminal.backend_mut(), state, request) {
-                Ok(()) => Ok(Ok(())),
-                Err(crate::pets::PetImageRenderError::Terminal(err)) => Err(err),
-                Err(err @ crate::pets::PetImageRenderError::Asset(_)) => Ok(Err(err)),
-            }
-        })??
-    }
-
-    pub fn draw_pet_picker_preview_image(
-        &mut self,
-        request: Option<crate::pets::AmbientPetDraw>,
-    ) -> std::result::Result<(), crate::pets::PetImageRenderError> {
-        if let Err(err) = ensure_virtual_terminal_processing() {
-            return Err(crate::pets::PetImageRenderError::Terminal(err));
-        }
-
-        let terminal = &mut self.terminal;
-        terminal.mark_pet_placeholders(request.as_ref());
-        let state = &mut self.pet_picker_preview_image_state;
-        stdout().sync_update(|_| {
-            match crate::pets::render_pet_picker_preview_image(
-                terminal.backend_mut(),
-                state,
-                request,
-            ) {
-                Ok(()) => Ok(Ok(())),
-                Err(crate::pets::PetImageRenderError::Terminal(err)) => Err(err),
-                Err(err @ crate::pets::PetImageRenderError::Asset(_)) => Ok(Err(err)),
-            }
-        })??
-    }
-
-    pub fn clear_ambient_pet_image(
-        &mut self,
-    ) -> std::result::Result<(), crate::pets::PetImageRenderError> {
-        if let Err(err) = ensure_virtual_terminal_processing() {
-            return Err(crate::pets::PetImageRenderError::Terminal(err));
-        }
-
-        crate::pets::render_ambient_pet_image(
-            self.terminal.backend_mut(),
-            &mut self.ambient_pet_image_state,
-            /*request*/ None,
-        )
     }
 
     /// Draw a frame using the resize-reflow viewport and history insertion rules.

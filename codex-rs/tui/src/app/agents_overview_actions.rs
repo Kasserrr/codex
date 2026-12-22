@@ -1,6 +1,6 @@
 //! Server RPCs own lifecycle outcomes; cache cleanup follows the backend's removal scope.
 //! Archives finish in the background. Deletes defer task notifications in a modal.
-//! Removing the current root leaves an unattached dashboard unless a Dot is open.
+//! Removing the current root leaves an unattached dashboard.
 
 use super::App;
 use super::agents_overview::AGENTS_OVERVIEW_VIEW_ID;
@@ -470,26 +470,10 @@ impl App {
             // Confirmation may have been opened from the rename editor.
             state.rename_target = None;
         }
-        let owner = self
-            .voice_owner_thread_id()
-            .filter(|id| archive && self.check_thread_owner(key.backend_id.thread(*id)).is_ok());
-        let voice = owner.map(|id| (id, self.cloud_title_shutdown.subscribe()));
         let tx = self.saved_openings.tx.clone();
-        let voice_tx = if removes_subtree {
-            tx.clone()
-        } else {
-            self.saved_openings.voice_tx.clone()
-        };
-        // A Cloud archive must verify the login before stopping even the selected task's call.
-        let mut stop =
-            removes_subtree && owner == Some(thread_id) && self.take_voice_stop().is_some();
-        let voice_result = if !archive {
+        if !archive {
             self.repaint_agents_overview();
-            self.stop_voice_for_removed_thread(app_server, thread_id)
-                .await
-        } else {
-            Ok(())
-        };
+        }
         let revoked = self
             .agents_overview
             .cloud_rows
@@ -497,11 +481,13 @@ impl App {
         let verify_by = tokio::time::Instant::now() + CLOUD_ARCHIVE_LOGIN_TIMEOUT;
         let operation = async move |app_server: &mut AppServerSession| {
             let result = async {
-                voice_result?;
                 // Check in the queued job so a slow keyring never holds up another row.
-                let login_revoked = || revoked.as_ref().is_some_and(CancellationToken::is_cancelled);
-                if archive
-                    && let AppServerRequestHandle::Cloud(cloud) = app_server.request_handle()
+                let login_revoked = || {
+                    revoked
+                        .as_ref()
+                        .is_some_and(CancellationToken::is_cancelled)
+                };
+                if archive && let AppServerRequestHandle::Cloud(cloud) = app_server.request_handle()
                 {
                     let current = tokio::time::timeout_at(verify_by, verify(cloud))
                         .await
@@ -510,31 +496,9 @@ impl App {
                         return Err(CloudRecoverySignInChanged.into());
                     }
                 }
-                if let Some((owner, mut shutdown)) = voice {
-                    let reset_voice = if removes_subtree {
-                        owner != thread_id
-                            && app_server.thread_read(owner, /*include_turns*/ false).await?.session_id
-                                == thread_id.to_string()
-                    } else {
-                        owner == thread_id
-                    };
-                    if reset_voice {
-                        removes_primary |= root_thread_id == Some(owner);
-                        let (ready, reset) = tokio::sync::oneshot::channel();
-                        voice_tx.send(AppEvent::ResetRemovedVoice(key, owner, revoked.clone(), ready));
-                        stop = tokio::select! { biased; r = reset => r.unwrap_or_default(), _ = shutdown.changed() => false };
-                    }
-                    if stop && !login_revoked() {
-                        Self::stop_thread_voice(app_server.request_handle(), owner).await;
-                    }
-                    if login_revoked() {
-                        return Err(CloudRecoverySignInChanged.into());
-                    }
-                }
                 if removes_subtree
                     && let Some(primary) = root_thread_id
                     && primary != thread_id
-                    && owner != Some(primary)
                 {
                     removes_primary = app_server
                         .thread_read(primary, /*include_turns*/ false)
@@ -673,19 +637,12 @@ impl App {
         result: Result<(), String>,
     ) -> color_eyre::Result<()> {
         let (action, attempted) = (removal.action, removal.attempted);
-        let mut detach_primary = backend_id == app_server.backend_id()
+        let detach_primary = backend_id == app_server.backend_id()
             && removal.detached.is_some()
             && removal.detached == self.root_thread_id();
         if attempted {
             // Discard reads started before the mutation after recording the removed threads.
             self.cancel_agents_overview_refresh(backend_id);
-        }
-        if detach_primary && self.chat_widget.dot_room.is_some() {
-            self.detach_current_thread_for_navigation(app_server, /*destination*/ None)
-                .await;
-            self.threads.dots.origin = None;
-            self.reset_thread_event_state().await;
-            detach_primary = false;
         }
         if detach_primary {
             self.agents_overview.selection_after_removal = self

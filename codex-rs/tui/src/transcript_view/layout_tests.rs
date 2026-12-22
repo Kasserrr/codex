@@ -6,12 +6,6 @@ use ratatui::text::Line;
 use std::sync::atomic::AtomicUsize;
 use std::sync::atomic::Ordering;
 
-impl TranscriptView {
-    pub(crate) fn set_dot_test_size(&mut self, size: Option<(u32, u32)>) {
-        self.cache.dot_test_size = Some(size);
-    }
-}
-
 #[derive(Debug, Default)]
 struct Cell {
     renders: AtomicUsize,
@@ -189,7 +183,7 @@ fn recent_entries_are_reused_and_old_entries_are_evicted() {
 #[tokio::test]
 async fn local_markdown_images_appear_at_their_labels_in_compact_replies() {
     use crate::history_cell::AgentMarkdownCell;
-    use crate::pets::ImageProtocol;
+    use crate::image_protocol::ImageProtocol;
     use crate::transcript_view::tests::text;
     use crate::tui::FrameRequester;
     use crossterm::event::KeyModifiers;
@@ -295,7 +289,7 @@ async fn local_markdown_images_appear_at_their_labels_in_compact_replies() {
 #[tokio::test]
 async fn inspected_photo_requires_its_own_local_workspace_even_with_a_cached_namesake() {
     use crate::history_cell::new_view_image_tool_call;
-    use crate::pets::ImageProtocol;
+    use crate::image_protocol::ImageProtocol;
     use codex_utils_path_uri::LegacyAppPathString;
 
     let dir = tempfile::tempdir().unwrap();
@@ -327,7 +321,7 @@ async fn inspected_photo_requires_its_own_local_workspace_even_with_a_cached_nam
 
 #[tokio::test]
 async fn retained_sixel_layouts_follow_cell_size_during_selection_and_find() {
-    use crate::pets::ImageProtocol;
+    use crate::image_protocol::ImageProtocol;
     use crate::test_support::image_generation_cell;
     use codex_utils_absolute_path::AbsolutePathBuf;
 
@@ -396,7 +390,7 @@ async fn retained_sixel_layouts_follow_cell_size_during_selection_and_find() {
 #[tokio::test]
 async fn fullscreen_image_previews_follow_layout_without_entering_text_surfaces() {
     use crate::history_cell::new_view_image_tool_call;
-    use crate::pets::ImageProtocol;
+    use crate::image_protocol::ImageProtocol;
     use crate::test_support::image_generation_cell;
     use codex_utils_absolute_path::AbsolutePathBuf;
     use codex_utils_path_uri::LegacyAppPathString;
@@ -564,7 +558,7 @@ async fn fullscreen_image_previews_follow_layout_without_entering_text_surfaces(
 
 #[tokio::test]
 async fn closed_find_keeps_expanded_tool_text_when_sixel_geometry_changes() {
-    use crate::pets::ImageProtocol;
+    use crate::image_protocol::ImageProtocol;
     use crate::test_support::image_generation_cell;
     use codex_utils_absolute_path::AbsolutePathBuf;
     use crossterm::event::KeyCode;
@@ -649,7 +643,7 @@ async fn closed_find_keeps_expanded_tool_text_when_sixel_geometry_changes() {
 
 #[tokio::test]
 async fn retained_kitty_images_follow_cell_size_during_and_after_selection() {
-    use crate::pets::ImageProtocol;
+    use crate::image_protocol::ImageProtocol;
     use crate::test_support::image_generation_cell;
     use codex_utils_absolute_path::AbsolutePathBuf;
     use crossterm::event::KeyCode;
@@ -740,7 +734,7 @@ async fn retained_tool_images_reload_after_file_changes() {
 }
 
 async fn check_retained_tool_image_refresh(replace_file: bool) {
-    use crate::pets::ImageProtocol;
+    use crate::image_protocol::ImageProtocol;
     use crate::test_support::image_generation_cell;
     use codex_utils_absolute_path::AbsolutePathBuf;
     use crossterm::event::KeyCode;

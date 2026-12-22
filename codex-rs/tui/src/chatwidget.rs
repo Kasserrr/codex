@@ -176,8 +176,6 @@ const PLAN_MODE_REASONING_SCOPE_TITLE: &str = "Apply reasoning change";
 const PLAN_MODE_REASONING_SCOPE_PLAN_ONLY: &str = "Apply to Plan mode override";
 const PLAN_MODE_REASONING_SCOPE_ALL_MODES: &str = "Apply to global default and Plan mode override";
 const CONNECTORS_SELECTION_VIEW_ID: &str = "connectors-selection";
-const PET_SELECTION_LOADING_VIEW_ID: &str = "pet-selection-loading";
-const AMBIENT_PET_WRAP_GAP_COLUMNS: u16 = 2;
 const TUI_STUB_MESSAGE: &str = "Not available in TUI yet.";
 const PARENT_OWNED_INPUT_MESSAGE: &str =
     "This sub-agent is controlled by its parent. Direct input is disabled.";
@@ -298,9 +296,6 @@ mod mcp_startup;
 use self::mcp_startup::McpStartupStatus;
 mod misalignment_policy;
 pub(crate) use misalignment_policy::MisalignmentReview;
-pub(crate) use misalignment_policy::MisalignmentTurnSource;
-mod pets;
-pub(crate) use self::pets::ConfiguredPetLoadGeneration;
 mod session_flow;
 mod session_header;
 use self::session_header::SessionHeader;
@@ -364,25 +359,11 @@ mod recap;
 mod reset_credits;
 pub(crate) use self::rate_limits::limit_label_for_window;
 mod completion;
-mod realtime;
-mod realtime_settings;
-mod realtime_split_flap;
-pub(crate) use realtime::MAX_REPLAY_TRANSCRIPT_CELLS;
-pub(crate) use realtime::MAX_TRANSCRIPT_BYTES;
-pub(crate) use realtime::RealtimeFailureCause;
-pub(crate) use realtime::RealtimeTranscriptRecord;
-pub(crate) use realtime::is_private_realtime_agent_item;
-pub(crate) use realtime::realtime_delegation_display_text;
-pub(crate) use realtime::realtime_delegation_input;
-#[cfg(test)]
-pub(crate) use realtime::tests::activate_voice_for_thread;
-#[cfg(test)]
-pub(crate) use realtime::tests::commit_realtime_history_events;
-#[cfg(test)]
-pub(crate) use realtime::tests::start_voice_attempt_for_test;
-mod reasoning_shortcuts;
-use self::realtime::RealtimeConversationUiState;
+mod realtime_delegation;
+pub(crate) use realtime_delegation::is_private_realtime_agent_item;
+pub(crate) use realtime_delegation::realtime_delegation_input;
 mod read_only;
+mod reasoning_shortcuts;
 mod rendering;
 pub(crate) use read_only::ReadOnlyThread;
 mod replay;
@@ -461,8 +442,6 @@ use self::user_messages::user_message_for_restore;
 use self::user_messages::user_message_preview_text;
 pub(crate) use working_directory::background_terminal_message;
 mod warnings;
-#[path = "recap/mod.rs"]
-pub(crate) mod year_recap;
 use self::warnings::WarningDisplayState;
 pub(crate) use crate::branch_summary::StatusLineGitSummary;
 use crate::streaming::chunking::AdaptiveChunkingPolicy;
@@ -562,8 +541,8 @@ pub(crate) enum PendingCloudStatus {
 pub(crate) struct ChatWidget {
     pub(crate) bidi_layout: bool,
     pub(crate) model_welcome: Option<crate::app::ModelWelcome>,
-    pub(crate) empty_state_animation:
-        std::cell::RefCell<crate::empty_state_animation::EmptyStateAnimation>,
+    /// Set for a fresh thread and latched off by its first non-startup content.
+    pub(crate) first_screen_eligible: std::cell::Cell<bool>,
     /// Saved thread preference. A model that requires Daybreak overrides this for its turns.
     pub(crate) daybreak_enabled: bool,
     app_event_tx: AppEventSender,
@@ -658,7 +637,6 @@ pub(crate) struct ChatWidget {
     security_setup_presented: bool,
     security_setup_identity: Option<crate::security_setup::Identity>,
     security_setup_dismissed: bool,
-    year_recap: Option<year_recap::State>,
     automatic_model_switch_state: backend_banners::AutomaticModelSwitchState,
     backend_banner_notice_model: Option<String>,
     // Remember the account's Reserve entry notice across chats and transient banner refreshes.
@@ -692,8 +670,7 @@ pub(crate) struct ChatWidget {
     safety_recourse: Option<safety_recourse::PendingRecourse>,
     /// A verified fork's follow-up must be submitted directly, before ordinary queued input.
     pub(crate) pending_safety_rewrite: Option<(ThreadId, String)>,
-    realtime_conversation: RealtimeConversationUiState,
-    realtime_conversation_available_for_thread: bool,
+    delegated_turns: realtime_delegation::DelegatedTurns,
     safety_buffering: SafetyBufferingState,
     task_complete_pending: bool,
     unified_exec_processes: Vec<UnifiedExecProcessSummary>,
@@ -732,18 +709,8 @@ pub(crate) struct ChatWidget {
     review: ReviewState,
     // Active hook runs render in a dedicated live cell so they can run alongside tools.
     active_hook_cell: Option<HookCell>,
-    // Reused for built-in pet CDN requests so redirects remain route-aware.
-    pub(crate) pet_http_client: codex_http_client::RouteAwareClientPool,
-    // Ambient companion rendered over the transcript area, never inside the footer rows.
-    ambient_pet: Option<crate::pets::AmbientPet>,
-    configured_pet_load_generation: Option<ConfiguredPetLoadGeneration>,
-    pet_picker_preview_state: crate::pets::PetPickerPreviewState,
-    pet_picker_preview_pet: Option<crate::pets::AmbientPet>,
-    pet_picker_preview_request_id: Option<u64>,
-    pet_picker_preview_image_visible: std::cell::Cell<bool>,
-    pet_selection_load_request_id: Option<u64>,
     #[cfg(test)]
-    pet_image_support_override: Option<crate::pets::PetImageSupport>,
+    image_support_override: Option<crate::image_protocol::ImageSupport>,
     thread_id: Option<ThreadId>,
     /// Selected Cloud thread before its first session arrives. Keep the configured ID
     /// empty so startup and queued input continue to wait for server settings.
@@ -752,11 +719,6 @@ pub(crate) struct ChatWidget {
     thread_name: Option<String>,
     thread_rename_block_message: Option<String>,
     active_side_conversation: bool,
-    pub(crate) opening_dot: Option<crate::dot::Opening>,
-    pub(crate) dot_room: Option<String>,
-    dot_typing: Option<crate::dot::cell::TypingIndicator>,
-    pub(crate) dot_retry_draft: Option<crate::dot::RetryDraft>,
-    pub(crate) dot_reply: Option<crate::dot::transport::ReplyTo>,
     blocks_direct_input: bool,
     read_only_thread: Option<ReadOnlyThread>,
     pub(crate) read_only_history: bool,
@@ -1246,7 +1208,6 @@ impl ChatWidget {
 
     fn sync_context_window_visibility(&mut self) {
         let hidden = self.read_only_history || self.token_usage_pending;
-        let hidden = hidden || self.dot_room.is_some();
         self.bottom_pane.set_context_window_hidden(hidden);
     }
 
@@ -1314,9 +1275,6 @@ impl ChatWidget {
         if self.input_queue.wait_for_picker && !self.has_active_modal() {
             self.maybe_send_next_queued_input();
         }
-        self.flush_realtime_transcript_history();
-        self.refresh_realtime_microphone_level();
-        self.tick_ambient_pet();
         self.refresh_goal_status_indicator_for_time_tick();
         if self.terminal_title_shows_action_required() != self.last_terminal_title_requires_action {
             self.refresh_terminal_title();
@@ -1472,11 +1430,8 @@ impl ChatWidget {
         from_replay: bool,
         turn_id: &str,
     ) {
-        if let Some(input) = realtime::realtime_delegation_input(items) {
-            if !from_replay && self.should_hide_realtime_delegation(turn_id) {
-                return;
-            }
-            let input = realtime::realtime_delegation_display_text(input);
+        if let Some(input) = realtime_delegation_input(items) {
+            let input = realtime_delegation::realtime_delegation_display_text(input);
             let projected = [UserInput::Text {
                 text: input,
                 text_elements: Vec::new(),
@@ -2163,13 +2118,7 @@ impl ChatWidget {
     }
 
     pub(crate) fn sync_plugin_mentions_config(&mut self, config: &Config) {
-        let pets_were_enabled = self.pets_enabled();
         self.config.features = config.features.clone();
-        if self.pets_enabled() != pets_were_enabled {
-            self.sync_pets_enabled();
-        }
-        self.bottom_pane
-            .set_dot_command_enabled(config.features.enabled(Feature::TuiDots));
         self.needs_config_rebuild |= self.config.config_layer_stack != config.config_layer_stack;
         self.config.config_layer_stack = config.config_layer_stack.clone();
         self.config.memories = config.memories.clone();
@@ -2212,7 +2161,7 @@ impl ChatWidget {
     /// Returns a cache key describing the current in-flight cells for the transcript overlay.
     ///
     /// `Ctrl+T` renders committed transcript cells plus a render-only live tail derived from the
-    /// active cell, realtime cells, and live hints. The overlay uses this key to decide
+    /// active cell and live hints. The overlay uses this key to decide
     /// whether it must recompute its cached tail. When there are no live cells, this
     /// returns `None` so the overlay can drop the tail entirely.
     ///
@@ -2225,14 +2174,11 @@ impl ChatWidget {
             .chain(self.live_auxiliary_cells())
             .peekable();
         sources.peek()?;
-        let mut realtime_cells = self.realtime_conversation.live_transcript_cells();
         Some(ActiveCellTranscriptKey {
             cacheable: sources.all(HistoryCell::has_stable_transcript_height),
             revision: self.transcript.active_cell_revision,
             is_stream_continuation: cell.is_some_and(HistoryCell::is_stream_continuation),
-            animation_tick: cell
-                .and_then(HistoryCell::transcript_animation_tick)
-                .or_else(|| realtime_cells.find_map(|cell| cell.transcript_animation_tick())),
+            animation_tick: cell.and_then(HistoryCell::transcript_animation_tick),
         })
     }
 
@@ -2290,18 +2236,6 @@ fn has_websocket_timing_metrics(summary: RuntimeMetricsSummary) -> bool {
         || summary.responses_api_engine_service_ttft_ms > 0
         || summary.responses_api_engine_iapi_tbt_ms > 0.0
         || summary.responses_api_engine_service_tbt_ms > 0.0
-}
-
-impl Drop for ChatWidget {
-    fn drop(&mut self) {
-        let had_live_peer = self.realtime_conversation.handle.is_some();
-        if let Some(thread_id) = self.reset_realtime_conversation()
-            && had_live_peer
-        {
-            self.app_event_tx
-                .send(AppEvent::StopRealtimeConversation { thread_id });
-        }
-    }
 }
 
 const PLACEHOLDER: &str = "Ask Codex to do anything";

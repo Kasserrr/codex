@@ -44,7 +44,7 @@ impl ChatWidget {
         let should_refresh_reset_availability =
             self.available_rate_limit_reset_credits == Some(0) && self.usage_menu_supports_resets();
         self.bottom_pane
-            .show_selection_view(self.usage_menu_params(chrono::Local::now().date_naive()));
+            .show_selection_view(self.usage_menu_params());
         if should_refresh_reset_availability {
             let request_id = self.take_next_rate_limit_reset_request_id();
             self.pending_usage_menu_rate_limit_request_id = Some(request_id);
@@ -55,7 +55,7 @@ impl ChatWidget {
         self.request_redraw();
     }
 
-    pub(super) fn usage_menu_params(&self, today: chrono::NaiveDate) -> SelectionViewParams {
+    pub(super) fn usage_menu_params(&self) -> SelectionViewParams {
         let show_analytics = !crate::analytics::member_usage_hidden();
         let show_resets = self.usage_menu_supports_resets();
         let subtitle = if show_resets {
@@ -104,7 +104,6 @@ impl ChatWidget {
                 ..Default::default()
             });
         }
-        menu.items.extend(self.year_recap_usage_item(today));
         menu
     }
 
@@ -124,7 +123,7 @@ impl ChatWidget {
         if let Ok(response) = result {
             self.available_rate_limit_reset_credits = Some(response.available_count);
         }
-        let params = self.usage_menu_params(chrono::Local::now().date_naive());
+        let params = self.usage_menu_params();
         if self
             .bottom_pane
             .replace_selection_view_if_present(USAGE_MENU_VIEW_ID, params)

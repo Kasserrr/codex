@@ -32,7 +32,7 @@ ignore = [
     "RUSTSEC-2026-0372", # zvariant_derive 4.2.0 via zbus 4.4.0 in Linux TUI and keyring/secret-service; remove when those paths migrate off the retired standalone crates
     # Reviewed 2026-10-20.
     "RUSTSEC-2026-0374", # basic-toml 0.1.10 via i18n-config/i18n-embed-fl under age 0.12.1 in codex-secrets; no patched release; remove when age's localization dependencies migrate off basic-toml
-    "RUSTSEC-2026-0387", # crypto-bigint 0.5.5 via elliptic-curve 0.13.8 is used by age, AWS login, user verification, and WebRTC; timing leakage can affect private-key or session-secret operations; remove when these dependency paths use crypto-bigint >=0.7.6
+    "RUSTSEC-2026-0387", # crypto-bigint 0.5.5 via elliptic-curve 0.13.8 is used by age, AWS login, and user verification; timing leakage can affect private-key or session-secret operations; remove when these dependency paths use crypto-bigint >=0.7.6
     # Reviewed 2026-10-26.
     "RUSTSEC-2026-0391", # Codex, tonic and zip use zstd 0.13.3 without reusing borrowed contexts across streams. Remove when all paths use zstd >=0.14.3.
     "RUSTSEC-2026-0398", # zstd 0.13.3 pulls in zstd-safe 7.2.4 with the affected seekable feature disabled. Remove when all paths use zstd-safe >=8.2.0.
@@ -45,5 +45,5 @@ ignore = [
     "RUSTSEC-2026-0550", # hickory-proto 0.25.2 via rama-dns/rama-tcp in codex-network-proxy; affected DNSSEC validation is disabled; reassess before enabling DNSSEC; remove when the Rama upgrade uses Hickory >=0.26.2
     "RUSTSEC-2026-0551", # hickory-proto 0.25.2 via rama-dns/rama-tcp in codex-network-proxy; affected DNSSEC validation is disabled; reassess before enabling DNSSEC; remove when the Rama upgrade uses Hickory >=0.26.2
     # Reviewed 2026-11-29.
-    "RUSTSEC-2026-0620", # curve25519-dalek 4.1.3 via crypto_box, ed25519-dalek and x25519-dalek (age, clatter, rtc-dtls). The affected AVX-512 backend requires nightly on x86_64 with AVX512IFMA and AVX512VL. Release builds use stable Rust. Reassess before changing toolchains or Dalek versions. Remove when all paths drop affected versions or use >=5.1.0.
+    "RUSTSEC-2026-0620", # curve25519-dalek 4.1.3 via crypto_box, ed25519-dalek and x25519-dalek (age, clatter). The affected AVX-512 backend requires nightly on x86_64 with AVX512IFMA and AVX512VL. Release builds use stable Rust. Reassess before changing toolchains or Dalek versions. Remove when all paths drop affected versions or use >=5.1.0.
 ]

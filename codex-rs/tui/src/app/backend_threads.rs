@@ -7,9 +7,6 @@ use codex_app_server_client::AppServerEvent;
 
 impl App {
     pub(super) fn capture_agents_for_navigation(&mut self, root: ThreadKey) {
-        if self.voice_owner_thread_id().is_some() {
-            return;
-        }
         for (id, _) in self.threads.agents.get(Some(root)).visible_threads() {
             let key = root.backend_id.thread(id);
             if key != root
@@ -283,11 +280,6 @@ pub(super) struct BackendThreads {
     pub(super) side_threads: HashMap<ThreadId, SideThreadState>,
     pub(super) sidebars: HashMap<Option<ThreadId>, sidebar::SidebarPane>,
     pub(super) abandoned_side_threads: HashSet<ThreadId>,
-    pub(super) pending_realtime_speech_replay: HashMap<ThreadId, Vec<(String, ThreadItemPayload)>>,
-    pub(super) pending_realtime_transcript_replay:
-        HashMap<ThreadId, VecDeque<crate::chatwidget::RealtimeTranscriptRecord>>,
-    pub(super) realtime_replay_order: VecDeque<ThreadId>,
-    pub(super) background_voice_error: Option<(ThreadId, String)>,
     pub(super) temporary_structured_requests: HashMap<
         ThreadId,
         (
@@ -306,7 +298,6 @@ pub(super) struct BackendThreads {
         dynamic_tool_tasks::DynamicToolTask,
     >,
     pub(super) turn_tips: turn_tips::TurnTips,
-    pub(super) dots: dots::State,
 }
 
 impl BackendThreads {
@@ -498,7 +489,6 @@ impl App {
                     | ServerNotification::ThreadAttachmentUpdated(_)
                     | ServerNotification::ThreadStarted(_)
                     | ServerNotification::TurnModerationMetadata(_)
-                    | ServerNotification::ThreadRealtimeStarted(_)
             )
         {
             self.invalidate_parked_view(key);

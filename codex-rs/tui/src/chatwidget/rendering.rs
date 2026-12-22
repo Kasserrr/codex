@@ -231,9 +231,36 @@ impl ChatWidget {
         self.bottom_pane.can_preview_link().then_some(row)
     }
 
+    pub(crate) fn history_wrap_width(&self, width: u16) -> u16 {
+        self.local_settings.conversation_width(width).max(1)
+    }
+
+    pub(crate) fn image_support(&self) -> crate::image_protocol::ImageSupport {
+        #[cfg(test)]
+        if let Some(support) = self.image_support_override {
+            return support;
+        }
+
+        #[cfg(test)]
+        return crate::image_protocol::ImageSupport::Unsupported(
+            crate::image_protocol::ImageUnsupportedReason::Terminal,
+        );
+
+        #[cfg(not(test))]
+        crate::image_protocol::detect_image_support()
+    }
+
+    #[cfg(test)]
+    pub(crate) fn set_image_support_for_tests(
+        &mut self,
+        support: crate::image_protocol::ImageSupport,
+    ) {
+        self.image_support_override = Some(support);
+    }
+
     pub(crate) fn prepare_composer_images(
         &mut self,
-        protocol: Option<crate::pets::ImageProtocol>,
+        protocol: Option<crate::image_protocol::ImageProtocol>,
         cell_size: Option<(u32, u32)>,
         frames: &crate::tui::FrameRequester,
     ) {
@@ -339,7 +366,6 @@ impl ChatWidget {
             return self.bottom_pane_renderable(options);
         }
 
-        let active_cell_right_reserve = self.ambient_pet_wrap_reserved_cols();
         let mut flex = FlexRenderable::new();
         for cell in live_mcp_rows.chain(self.transcript.active_cell.as_deref()) {
             let row = TranscriptAreaRenderable {
@@ -351,7 +377,6 @@ impl ChatWidget {
                 } else {
                     1
                 },
-                right: active_cell_right_reserve,
                 // Externally backed transcript cells can also change viewport height without an
                 // active-cell revision. Spinner cells remain safe because their indicator width
                 // is stable and their display lines are still rebuilt on every frame.
@@ -373,7 +398,6 @@ impl ChatWidget {
                     bidi_layout: self.bidi_layout,
                     child: cell,
                     top: 1,
-                    right: active_cell_right_reserve,
                     persistent_layout: None,
                 })),
             );
@@ -393,44 +417,6 @@ impl ChatWidget {
     /// remain consistent. Owned transcripts reserve their shared hint row above the composer.
     pub(crate) fn bottom_pane_renderable<'a>(
         &'a self,
-        options: crate::bottom_pane::ComposerRenderOptions<'a>,
-    ) -> RenderableItem<'a> {
-        if let Some(opening) = &self.opening_dot
-            && self.no_modal_or_popup_active()
-        {
-            let mode = crate::motion::MotionMode::from_animations_enabled(
-                self.local_settings.tui.animations && self.local_settings.tui.effects.progress,
-            );
-            let glyph =
-                crate::motion::loading_glyph(opening.started_at, mode, &self.frame_requester);
-            let name = opening.display_name.as_deref().unwrap_or_default();
-            let name = history_cell::sanitize_user_text(name.into()).replace(['\n', '\t'], " ");
-            let name = name.trim();
-            let name = if name.is_empty() { "your Dot" } else { name };
-            let mut column = FlexRenderable::new();
-            column.push(
-                /*flex*/ 1,
-                RenderableItem::Owned(Box::new(Paragraph::new(Line::from(vec![
-                    format!("  {glyph} Summoning {name}…").into(),
-                    "  Esc to cancel".dim(),
-                ])))),
-            );
-            column.push(/*flex*/ 0, self.composer_pane_renderable(options));
-            return RenderableItem::Owned(Box::new(column));
-        }
-        if let Some(indicator) = &self.dot_typing
-            && self.no_modal_or_popup_active()
-        {
-            let mut column = FlexRenderable::new();
-            column.push(/*flex*/ 0, RenderableItem::Borrowed(indicator));
-            column.push(/*flex*/ 0, self.composer_pane_renderable(options));
-            return RenderableItem::Owned(Box::new(column));
-        }
-        self.composer_pane_renderable(options)
-    }
-
-    fn composer_pane_renderable<'a>(
-        &'a self,
         mut options: crate::bottom_pane::ComposerRenderOptions<'a>,
     ) -> RenderableItem<'a> {
         if self.fork_in_progress
@@ -447,15 +433,6 @@ impl ChatWidget {
         {
             RenderableItem::Owned(Box::new(BlockedThreadNotice { widget: self, view }))
         } else {
-            let right_reserve = if self
-                .bottom_pane
-                .selected_index_for_active_view(crate::app::AGENTS_OVERVIEW_VIEW_ID)
-                .is_some()
-            {
-                0
-            } else {
-                self.ambient_pet_wrap_reserved_cols()
-            };
             options.hide_questions = !self.can_show_question_editor();
             options.rendered_selection = Some(&self.rendered_selection);
             options.image_previews = self.composer_images.as_ref();
@@ -471,19 +448,8 @@ impl ChatWidget {
                     .primary_hint(KeymapContext::Chat, "interrupt_turn");
             }
             options.warning_count = self.warning_display_state.count;
-            options.textarea_right_reserve = right_reserve;
-            if let Some(pet) = &self.ambient_pet
-                && pet.image_protocol() == Some(crate::pets::ImageProtocol::Sixel)
-                && self.bottom_pane.no_modal_or_popup_active()
-            {
-                options.surface_right_reserve =
-                    right_reserve.saturating_sub(AMBIENT_PET_WRAP_GAP_COLUMNS);
-            }
             options.separate_status_line = options.command_popup_placement
                 != crate::bottom_pane::CommandPopupPlacement::AboveComposer;
-            if options.dot_reply_panel && self.dot_reply.is_some() {
-                options.max_height = options.max_height.map(|rows| rows.saturating_sub(2).max(3));
-            }
             if let Some(questions) = self.bottom_pane.questions.as_ref().filter(|q| q.expanded) {
                 questions
                     .queue_on_submit
@@ -492,11 +458,6 @@ impl ChatWidget {
             let bottom_pane = self.bottom_pane.backdrop_with_options(options);
             let above_composer = if self.quick_dial_menu && !options.floating_shortcuts {
                 RenderableItem::Owned(Box::new(self.quick_dial_hud()))
-            } else if let Some(target) = &self.dot_reply {
-                RenderableItem::Owned(Box::new(crate::dot::ComposerQuote {
-                    target,
-                    show_cancel: !options.dot_reply_panel,
-                }))
             } else if let Some((cycle, environment)) = self.visible_new_backend_control() {
                 let mut spans = vec!["  ".into(), cycle.unwrap_or("Cloud").into()];
                 let keymap = self.bottom_pane.keymap();
@@ -538,18 +499,11 @@ impl ChatWidget {
     }
 
     pub(super) fn live_auxiliary_cells(&self) -> impl Iterator<Item = &dyn HistoryCell> {
-        let hints = self
-            .transcript
+        self.transcript
             .getting_started
             .iter()
             .chain(self.pending_rate_limit_reset_hint())
-            .map(|cell| cell as &dyn HistoryCell);
-        self.realtime_conversation
-            .pending_history_cells
-            .iter()
-            .chain(self.realtime_conversation.live_transcript_cells())
-            .map(AsRef::as_ref)
-            .chain(hints)
+            .map(|cell| cell as &dyn HistoryCell)
     }
 
     /// Combines the same live cells for compact and detailed transcript rendering.
@@ -598,7 +552,6 @@ struct TranscriptAreaRenderable<'a> {
     bidi_layout: bool,
     child: &'a dyn HistoryCell,
     top: u16,
-    right: u16,
     persistent_layout: Option<PersistentActiveCellLayout<'a>>,
 }
 
@@ -640,7 +593,7 @@ impl Renderable for TranscriptAreaRenderable<'_> {
     }
 
     fn desired_height(&self, width: u16) -> u16 {
-        let child_width = width.saturating_sub(self.right).max(1);
+        let child_width = width.max(1);
         let desired_height = if let Some((cache, mut layout)) = self.layout(child_width) {
             if let Some(height) = layout.desired_height {
                 height
@@ -685,12 +638,7 @@ impl TranscriptAreaRenderable<'_> {
     fn child_area(&self, area: Rect) -> Rect {
         let y = area.y.saturating_add(self.top);
         let height = area.height.saturating_sub(self.top);
-        Rect::new(
-            area.x,
-            y,
-            area.width.saturating_sub(self.right).max(1),
-            height,
-        )
+        Rect::new(area.x, y, area.width.max(1), height)
     }
 }
 

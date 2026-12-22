@@ -6,9 +6,10 @@ Keypress Inspector
 Press any key to see what Codex receives. Esc is inspected; Ctrl+C closes.
 Tip: Codex can only inspect keys your terminal sends.
 
-Detected: f8
-Config key: f8
-Raw event: code=F(8), modifiers=none, kind=Press
+Detected: f4
+Config key: f4
+Raw event: code=F(4), modifiers=none, kind=Press
 
 Assigned actions:
-  - chat.toggle_voice (Toggle Voice) - Start or stop a voice conversation. [Default]
+  - global.focus_activity (Focus Activity) - Focus transcript activity groups to expand or collapse
+    their details. [Default]

@@ -868,16 +868,6 @@ impl fmt::Display for NotificationCondition {
     }
 }
 
-#[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq, JsonSchema, Default)]
-#[serde(rename_all = "kebab-case")]
-pub enum TuiPetAnchor {
-    /// Anchor the pet to the bottom of the current TUI composer viewport.
-    #[default]
-    Composer,
-    /// Anchor the pet to the physical bottom of the terminal screen.
-    ScreenBottom,
-}
-
 /// Right-click text paste when the fullscreen TUI has no selection.
 #[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq, JsonSchema, Default)]
 #[serde(rename_all = "lowercase")]
@@ -1043,8 +1033,9 @@ pub struct Tui {
     #[serde(default = "default_true")]
     pub auto_recap: bool,
 
-    /// The 2026 recap has been watched or explicitly dismissed on this device.
+    /// Deprecated: ignored.
     #[serde(default)]
+    #[schemars(skip)]
     pub recap_2026_seen: bool,
 
     /// When true, disables burst-paste detection for typed input entirely.
@@ -1152,17 +1143,15 @@ pub struct Tui {
     #[serde(default)]
     pub theme: Option<String>,
 
-    /// Pet id to preselect in the terminal pet picker.
-    ///
-    /// Custom pet ids resolve against CODEX_HOME/pets/<pet-id>/pet.json.
+    /// Deprecated: ignored.
     #[serde(default)]
+    #[schemars(skip)]
     pub pet: Option<String>,
 
-    /// Where the terminal pet should anchor vertically.
-    ///
-    /// Defaults to `composer`, which follows the current TUI composer viewport.
+    /// Deprecated: ignored.
     #[serde(default)]
-    pub pet_anchor: TuiPetAnchor,
+    #[schemars(skip)]
+    pub pet_anchor: Option<String>,
 
     /// Preferred layout for resume/fork session picker results.
     #[serde(default)]

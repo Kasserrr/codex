@@ -93,8 +93,6 @@ mod empty_state_policy;
 mod hook_status;
 mod mcp_server_elicitation;
 mod multi_select_picker;
-pub(crate) use multi_select_picker::MultiSelectItem;
-pub(crate) use multi_select_picker::MultiSelectPicker;
 #[cfg(test)]
 #[path = "questions_tests.rs"]
 mod question_tests;
@@ -106,7 +104,6 @@ mod status_line_style;
 mod status_surface_preview;
 mod title_setup;
 pub(crate) mod user_verification;
-mod voice_strip;
 mod warnings;
 mod warnings_view;
 pub(crate) use action_required_title::ACTION_REQUIRED_PREVIEW_PREFIX;
@@ -132,8 +129,6 @@ pub(crate) use request_user_input::RequestUserInputOverlay;
 pub(crate) use request_user_input::UserInputRequest;
 pub(crate) use status_line_style::StatusLineAccent;
 pub(crate) use status_line_style::status_line_from_segments;
-pub(crate) use voice_strip::VoiceStripPhase;
-pub(crate) use voice_strip::VoiceStripState;
 mod bottom_pane_view;
 mod composer_gap;
 mod effort_ignition;
@@ -190,7 +185,6 @@ pub(crate) use footer::GoalStatusIndicator;
 pub(crate) use footer::goal_status_indicator_line;
 pub(crate) use list_selection_view::ColumnWidthMode;
 pub(crate) use list_selection_view::ListSelectionView;
-pub(crate) use list_selection_view::OnSelectionChangedCallback;
 pub(crate) use list_selection_view::PickerSurface;
 pub(crate) use list_selection_view::SearchMode;
 pub(crate) use list_selection_view::SelectionDescriptionLayout;
@@ -538,15 +532,6 @@ impl BottomPane {
         self.composer.command_center_enabled = true;
     }
 
-    pub(crate) fn set_dot_command_enabled(&mut self, enabled: bool) {
-        self.composer.dots_enabled = enabled;
-    }
-
-    pub(crate) fn enable_dot_images(&mut self) {
-        self.composer.dot_images = true;
-        self.composer.set_image_paste_enabled(/*enabled*/ true);
-    }
-
     pub(crate) fn agents_navigation_hint_for(
         &self,
         available: impl Fn(KeyEvent) -> bool,
@@ -558,10 +543,7 @@ impl BottomPane {
         self.composer.agents_navigation_key_available(key)
             && !crate::keymap::keymap_action_ids()
                 .filter(|action| {
-                    matches!(
-                        action.context,
-                        KeymapContext::Global | KeymapContext::Chat | KeymapContext::Voice
-                    )
+                    matches!(action.context, KeymapContext::Global | KeymapContext::Chat)
                 })
                 .any(|action| {
                     crate::keymap::bindings_for_action(
@@ -574,7 +556,7 @@ impl BottomPane {
             && !self.keymap.chords.bindings.iter().any(|binding| {
                 matches!(
                     binding.action.context,
-                    KeymapContext::Global | KeymapContext::Chat | KeymapContext::Voice
+                    KeymapContext::Global | KeymapContext::Chat
                 ) && binding.chord.prefix.is_press(key)
             })
     }
@@ -744,16 +726,6 @@ impl BottomPane {
 
     pub fn set_goal_command_enabled(&mut self, enabled: bool) {
         self.composer.set_goal_command_enabled(enabled);
-        self.request_redraw();
-    }
-
-    pub(crate) fn set_pets_command_enabled(&mut self, enabled: bool) {
-        self.composer.set_pets_command_enabled(enabled);
-        self.request_redraw();
-    }
-
-    pub fn set_voice_command_enabled(&mut self, enabled: bool) {
-        self.composer.set_voice_command_enabled(enabled);
         self.request_redraw();
     }
 
@@ -1427,10 +1399,6 @@ impl BottomPane {
         self.composer.local_image_paths()
     }
 
-    pub(crate) fn composer_text_revision(&self) -> u64 {
-        self.composer.text_revision()
-    }
-
     pub(crate) fn composer_text_with_pending(&self) -> String {
         self.composer.current_text_with_pending()
     }
@@ -1463,12 +1431,6 @@ impl BottomPane {
             view.pending_hint = items.clone();
         }
         self.composer.set_footer_hint_override(items);
-        self.request_redraw();
-    }
-
-    pub(crate) fn set_voice_strip(&mut self, state: Option<VoiceStripState>) {
-        self.composer
-            .set_voice_strip(state, self.frame_requester.clone());
         self.request_redraw();
     }
 
@@ -2937,7 +2899,6 @@ impl BottomPane {
                 && options.max_height.is_none()
                 && options.stream_interrupt_key.is_none()
                 && options.image_previews.is_none()
-                && options.textarea_right_reserve == 0
                 && options.warning_count == 0
                 && options.footer.is_none()
                 && !options.separate_status_line

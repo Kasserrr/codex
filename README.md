@@ -4,7 +4,7 @@
 </p>
 </br>
 如果你想在代码编辑器（VS Code、Cursor、Windsurf）中使用 Codex，请<a href="https://developers.openai.com/codex/ide">在 IDE 中安装。</a>
-</br>如果你想使用桌面应用，请运行 <code>codex app</code> 或访问 <a href="https://chatgpt.com/codex?app-landing-page=true">Codex App 页面</a>。
+</br>如果你想使用桌面应用，请访问 <a href="https://chatgpt.com/codex?app-landing-page=true">Codex App 页面</a>。
 </br>如果你在找 OpenAI 的<em>云端智能体</em> <strong>Codex Web</strong>，请前往 <a href="https://chatgpt.com/codex">chatgpt.com/codex</a>。</p>
 
 ---

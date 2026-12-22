@@ -344,14 +344,12 @@ impl ThreadViews {
 
 impl App {
     pub(super) fn view_for_thread(&self, id: ThreadId) -> Option<&ThreadView> {
-        self.thread_views
-            .get_including_voice(self.thread_view_key(id), &self.background_voice)
+        self.thread_views.get(self.thread_view_key(id))
     }
 
     pub(super) fn view_for_thread_mut(&mut self, id: ThreadId) -> Option<&mut ThreadView> {
         let key = self.thread_view_key(id);
-        self.thread_views
-            .get_including_voice_mut(key, &mut self.background_voice)
+        self.thread_views.get_mut(key)
     }
 
     /// A detached peer can still be visible beside the selected conversation.
@@ -513,7 +511,7 @@ impl App {
     ) -> impl Iterator<Item = (Option<ThreadKey>, &mut ChatWidget)> {
         let selected = self.thread_views.current_key();
         self.thread_views
-            .iter_including_voice_mut(&mut self.background_voice)
+            .iter_mut()
             .filter(move |(key, _)| {
                 *key == selected || key.is_some_and(|key| key.backend_id == owner)
             })

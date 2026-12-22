@@ -74,28 +74,6 @@ impl StatusSurfaceSelections {
     }
 }
 
-/// Keep conversation and app fields in a Dot, whose model, usage and project are unknown.
-fn visible_in_dot(item: StatusSurfacePreviewItem) -> bool {
-    use StatusSurfacePreviewItem::*;
-
-    matches!(
-        item,
-        AppName
-            | Hostname
-            | Status
-            | ThreadName
-            | ThreadTitle
-            | FiveHourLimit
-            | WeeklyLimit
-            | CodexVersion
-            | SessionId
-            | RawOutput
-            | WorkspaceHeadline
-            | Profile
-            | Provider
-    )
-}
-
 /// Cached project-root display name keyed by the cwd used for the last lookup.
 ///
 /// Terminal-title refreshes can happen very frequently, so the title path avoids
@@ -112,12 +90,6 @@ impl ChatWidget {
         let (status_line_items, invalid_status_line_items) = self.status_line_items_with_invalids();
         let (terminal_title_items, invalid_terminal_title_items) =
             self.terminal_title_items_with_invalids();
-        let mut status_line_items = status_line_items;
-        let mut terminal_title_items = terminal_title_items;
-        if self.dot_room.is_some() {
-            status_line_items.retain(|item| visible_in_dot(item.preview_item()));
-            terminal_title_items.retain(|item| item.preview_item().is_none_or(visible_in_dot));
-        }
         StatusSurfaceSelections {
             status_line_items,
             invalid_status_line_items,
@@ -258,8 +230,7 @@ impl ChatWidget {
     /// Animated titles record their next refresh for the foreground loop, independently
     /// of full TUI redraws.
     fn refresh_terminal_title_from_selections(&mut self, selections: &StatusSurfaceSelections) {
-        if !self.app_event_tx.view_focused() || self.app_event_tx.voice_only.load(Ordering::Relaxed)
-        {
+        if !self.app_event_tx.view_focused() {
             return;
         }
         self.last_terminal_title_requires_action =
@@ -380,12 +351,7 @@ impl ChatWidget {
         now: Instant,
     ) -> Option<String> {
         if self.terminal_title_shows_action_required_with_selections(selections) {
-            let title = self.action_required_terminal_title_text(selections, now);
-            return Some(if self.realtime_microphone_is_listening() {
-                format!("● {title}")
-            } else {
-                title
-            });
+            return Some(self.action_required_terminal_title_text(selections, now));
         }
 
         let mut previous = None;
@@ -1177,13 +1143,6 @@ impl ChatWidget {
             && self.local_settings.tui.effects.progress
             && self.terminal_title_has_active_progress())
         .then(|| self.terminal_title_spinner_frame_at(now));
-        if self.realtime_microphone_is_listening() {
-            return Some(match spinner {
-                Some(frame) => format!("● {frame}"),
-                None => "●".to_string(),
-            });
-        }
-
         spinner.map(str::to_string)
     }
 

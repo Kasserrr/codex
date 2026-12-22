@@ -5,8 +5,6 @@
 
 mod scrolling;
 mod transcript;
-pub(crate) use transcript::DotPanel;
-
 pub(crate) use transcript::TranscriptOverlay;
 
 #[cfg(test)]
@@ -52,7 +50,6 @@ impl Overlay {
     /// The transcript currently receiving input, if any.
     pub(crate) fn input_transcript(&self) -> Option<&TranscriptOverlay> {
         match self {
-            Self::Transcript(view) if view.dot_composer_focused() => None,
             Self::Transcript(view) => Some(view),
             _ => None,
         }

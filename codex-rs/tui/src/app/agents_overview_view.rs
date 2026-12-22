@@ -125,7 +125,6 @@ pub(super) struct AgentsOverviewRow {
     pub(super) group: AgentsOverviewGroup,
     pub(super) is_current: bool,
     pub(super) unread: bool,
-    pub(super) has_voice: bool,
 }
 
 pub(super) fn display_title(thread: &Thread) -> &str {
@@ -172,7 +171,6 @@ pub(super) fn directory_group_key(cwd: &Path, worktrees_enabled: bool) -> PathBu
 #[derive(Clone, Copy)]
 enum RowTarget {
     Thread(ThreadId),
-    Dot(usize),
     ShowMore,
 }
 
@@ -201,7 +199,6 @@ pub(super) struct AgentsOverviewViewState {
     selection_offscreen: bool,
     list_width: u16,
     status_filter: usize,
-    dot_slots: HashMap<String, usize>,
     help_top: Option<usize>,
     pub(super) input: TextArea,
     pub(super) vim_enabled: bool,
@@ -221,7 +218,6 @@ pub(super) struct AgentsOverviewViewState {
     pub(super) search_sort: HistorySort,
     pub(super) history: Option<HistorySearch>,
     browse_selection: Option<ThreadId>,
-    browse_dot_row: Option<usize>,
     searching: bool,
     pub(super) grouping: AgentsOverviewGrouping,
     pub(super) rename_target: Option<ThreadId>,
@@ -302,7 +298,6 @@ impl AgentsOverviewViewState {
         self.searching || self.rename_target.is_some()
     }
 }
-const DOT_SLOT_START: usize = usize::MAX - 1;
 
 #[derive(Clone)]
 pub(super) struct StartingTask {
@@ -321,8 +316,6 @@ pub(super) struct AgentsOverviewView {
     pub(super) hint_focus: crate::footer_hint::HintFocus,
     /// Stable across row refreshes, fresh each time the dock opens.
     pub(super) dock_id: Option<uuid::Uuid>,
-    dot_rows: Vec<(usize, command_center::DotRow)>,
-    pub(super) dot_notice: Option<&'static str>,
     use_theme_colors: bool,
     pub(super) rows: Vec<AgentsOverviewRow>,
     project_groups: Vec<AgentsOverviewProjectGroup>,
@@ -406,8 +399,6 @@ impl AgentsOverviewView {
             project_groups,
             directory_group_keys,
             pinned_thread_ranks: HashMap::new(),
-            dot_rows: Vec::new(),
-            dot_notice: None,
             pin_action_pending: false,
             can_return_to_chat: false,
             selected,
@@ -487,9 +478,6 @@ impl AgentsOverviewView {
     }
 
     pub(super) fn select_first_ranked_match(&mut self, selected: Option<ThreadId>) {
-        if self.dot_row(self.selected).is_some() {
-            return;
-        }
         let state = self.state();
         let Some(search) = &state.history else {
             return;
@@ -627,10 +615,6 @@ impl AgentsOverviewView {
             self.load_search_matches(/*additional*/ 10);
             return;
         }
-        if self.activate_dot() {
-            return;
-        }
-
         if self.selected == usize::MAX && self.state().has_more {
             if !self.state().loading {
                 self.state().loading = true;
@@ -888,7 +872,6 @@ impl BottomPaneView for AgentsOverviewView {
         if state.editing_metadata() {
             state.wheel_scrolled = false;
             let restore = state.searching.then_some(state.browse_selection);
-            let dot_row = state.browse_dot_row.take();
             state.finish_search();
             state.rename_target = None;
             state.input.set_text_clearing_elements("");
@@ -896,7 +879,6 @@ impl BottomPaneView for AgentsOverviewView {
             if let Some(selected) = restore {
                 self.selected = selected
                     .and_then(|id| self.rows.iter().position(|row| row.thread_id == id))
-                    .or(dot_row)
                     .unwrap_or(usize::MAX);
                 self.state().show_more_selected = self.selected == usize::MAX;
             }
@@ -1002,7 +984,6 @@ impl AgentsOverviewView {
                     return;
                 } else {
                     state.browse_selection = self.rows.get(self.selected).map(|row| row.thread_id);
-                    state.browse_dot_row = self.dot_row(self.selected).map(|_| self.selected);
                     state.searching = true;
                     state.restart_history_search();
                 }
@@ -1163,7 +1144,7 @@ impl AgentsOverviewView {
                 }
                 ListAction::MoveRight if !self.state().editing_metadata() => {
                     if self.editor_keymap.list.action_for(key).is_none()
-                        && (self.selected_row().is_some() || self.dot_row(self.selected).is_some())
+                        && self.selected_row().is_some()
                     {
                         guard_key();
                     }

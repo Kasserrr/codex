@@ -3254,8 +3254,6 @@ async fn root_switch_loads_local_preferences_from_disk() -> Result<()> {
     let read = server.thread_read(startup, /*include_turns*/ false).await;
     assert!(read.is_err());
 
-    // A call on another task must not keep abandoned editors subscribed.
-    crate::chatwidget::activate_voice_for_thread(&mut app.chat_widget, target_thread_id);
     tui.pause_events();
     Box::pin(app.new_agents_overview_session(&mut tui, server, /*cwd*/ None)).await?;
     let slot = backends.registered_slot(app.selected_backend_id());
@@ -3263,7 +3261,6 @@ async fn root_switch_loads_local_preferences_from_disk() -> Result<()> {
         let abandoned = app.root_thread_id().unwrap();
         let server = backends.session_at_mut(slot);
         Box::pin(app.handle_event(&mut tui, server, AppEvent::NewSession { name: None })).await?;
-        assert_eq!(app.voice_owner_thread_id(), Some(target_thread_id));
         app.release_abandoned_startup(&mut backends).await;
         assert!(app.threads.overview.blank_sessions.contains_key(&abandoned));
         let current = app.task_root;

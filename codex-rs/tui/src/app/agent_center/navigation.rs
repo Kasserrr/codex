@@ -19,8 +19,6 @@ pub(super) enum TaskListRow {
     Context(usize),
     Gap,
     ShowMore,
-    Dot(usize),
-    DotNotice(&'static str),
 }
 
 pub(in crate::app::agents_overview_view) enum SectionDirection {
@@ -32,10 +30,7 @@ impl TaskListRow {
     pub(super) fn selection_index(&self) -> Option<usize> {
         match self {
             Self::Task(index) => Some(*index),
-            Self::Dot(index) => Some(*index),
-            Self::DotNotice(_) | Self::StartingGroup | Self::Starting | Self::StartingContext => {
-                None
-            }
+            Self::StartingGroup | Self::Starting | Self::StartingContext => None,
             Self::ShowMore => Some(usize::MAX),
             Self::Archived | Self::Group(_) | Self::Context(_) | Self::Gap => None,
         }
@@ -186,23 +181,8 @@ impl AgentsOverviewView {
 
     fn grouped_rows(&self, indices: &[usize], state: &AgentsOverviewViewState) -> Vec<TaskListRow> {
         let mut entries = Vec::new();
-        if state.status_filter == 0
-            && state.connection_notice.is_none()
-            && let Some(notice) = self.dot_notice
-        {
-            entries.push(TaskListRow::DotNotice(notice));
-        }
         let mut previous = None;
-        let mut shared_heading = false;
         for index in indices.iter().copied() {
-            if index >= self.rows.len() && index != usize::MAX {
-                if !shared_heading && self.dot_row(index).is_some_and(|row| row.shared) {
-                    entries.push(TaskListRow::Group(index));
-                    shared_heading = true;
-                }
-                entries.push(TaskListRow::Dot(index));
-                continue;
-            }
             if index == usize::MAX {
                 entries.push(TaskListRow::Gap);
                 entries.push(TaskListRow::ShowMore);
@@ -356,9 +336,6 @@ impl AgentsOverviewView {
                 .into_iter()
                 .find(|&index| self.rows[index].thread_id == id),
             Some(RowTarget::ShowMore) => self.state().more_available().then_some(usize::MAX),
-            Some(RowTarget::Dot(index)) => {
-                self.selectable_indices().contains(&index).then_some(index)
-            }
             None => None,
         };
         if let Some(index) = index {

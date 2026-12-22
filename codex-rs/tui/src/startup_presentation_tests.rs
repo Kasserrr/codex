@@ -131,13 +131,7 @@ async fn bootstrap_precedes_motion_but_first_frame_respects_it() -> anyhow::Resu
         },
     )
     .await?;
-    assert_eq!(
-        (
-            presentation.local_settings.tui.animations,
-            presentation.screen.welcome_motion
-        ),
-        (false, MotionMode::Reduced)
-    );
+    assert!(!presentation.local_settings.tui.animations);
     let invalid = load(
         &cli,
         home.path(),

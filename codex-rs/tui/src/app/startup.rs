@@ -520,11 +520,6 @@ impl App {
         let saved_openings = super::sidebar_loading::Openings::default();
         let app_event_tx = AppEventSender::for_app(app_event_tx)
             .with_ambiguous_width(tui.terminal.ambiguous_width);
-        #[cfg(target_os = "linux")]
-        {
-            tui.suspend_context.sleep = app_event_tx.system_sleep.linux.clone();
-        }
-        let _system_sleep_monitor = crate::system_sleep::start(app_event_tx.system_sleep.clone());
         if let Some(message) = project_config_warning(&config) {
             app_event_tx.send(AppEvent::InsertHistoryCell(Box::new(
                 history_cell::StartupWarningsCell::new(vec![message]),
@@ -892,14 +887,6 @@ impl App {
                 &session_selection,
                 &initial_prompt,
                 &initial_images,
-            );
-        let mut offer_recap = matches!(&session_selection, SessionSelection::StartFresh)
-            && initial_prompt.is_none()
-            && initial_images.is_empty()
-            && tui.is_alt_screen_enabled()
-            && !crate::uses_remote_workspace_or_environment(
-                &app_server_target,
-                &environment_manager,
             );
         let thread_and_widget_started_at = Instant::now();
         let pending_startup_thread_start = matches!(
@@ -1313,10 +1300,7 @@ impl App {
         }
         chat_widget.note_rendered_width(tui.terminal.last_known_screen_size.width);
         if pending_startup_thread_start && !start_in_agents_overview {
-            chat_widget
-                .empty_state_animation
-                .borrow_mut()
-                .continue_from(&mut startup_draft.blossom.borrow_mut());
+            chat_widget.first_screen_eligible.set(true);
         }
         chat_widget.statusline_feature_enabled = statusline_feature_enabled;
         chat_widget.remote_connection = remote_connection;
@@ -1370,7 +1354,6 @@ See the Codex keymap documentation for supported actions and examples."
             statusline_metrics,
             provider_writes,
             feature_write_lock: Arc::default(),
-            voice_settings_pending: false,
             config_notification_test_generation: 0,
             config_notification_test_pending: None,
             model_catalog,
@@ -1387,7 +1370,6 @@ See the Codex keymap documentation for supported actions and examples."
             backend_preference_context,
             config,
             local_settings,
-            realtime_call_client: Arc::default(),
             launch_cwd,
             runtime_working_directory_override: None,
             cli_kv_overrides,
@@ -1433,7 +1415,6 @@ See the Codex keymap documentation for supported actions and examples."
                 ..Default::default()
             },
             threads: Default::default(),
-            background_voice: None,
             cloud_title_shutdown: Default::default(),
             backend_registry: super::backend_registry::BackendRegistry::new(
                 std::iter::once(&app_server)
@@ -1609,10 +1590,6 @@ See the Codex keymap documentation for supported actions and examples."
             resumed_welcome = None;
         }
         let mut pending_startup_draft = Some(startup_draft.into_draft());
-        offer_recap &= !pending_startup_submission
-            && !pending_startup_draft
-                .as_ref()
-                .is_some_and(|draft| draft.last_composer_activity_at.is_some());
         if app_event_rx.is_empty() && !app.has_queued_startup_protected_request() {
             app.chat_widget.restore_startup_input_when_ready(
                 &mut pending_startup_draft,
@@ -2194,17 +2171,7 @@ See the Codex keymap documentation for supported actions and examples."
                                 let Some(slot) = backends.slot(*backend_id) else { continue };
                                 slot
                             }
-                            _ => match app.voice_backend_for_event(&event) {
-                                Some(owner) => {
-                                    // A parked call's backend may have disconnected. Never send
-                                    // its SDP, speech, or hangup through the displayed backend.
-                                    let Some(session) = backends.slot(owner) else {
-                                        continue;
-                                    };
-                                    session
-                                }
-                                None => displayed_session,
-                            },
+                            _ => displayed_session,
                         };
                         // A modal deferred behind a snapshot reset still needs its first frame
                         // and protected-input drain when replay completes.
@@ -2259,10 +2226,6 @@ See the Codex keymap documentation for supported actions and examples."
                                 TuiEvent::Key(key)
                                     if matches!(key.kind, KeyEventKind::Press | KeyEventKind::Repeat)
                             ) || matches!(&event, TuiEvent::Paste(_));
-                            if is_input {
-                                offer_recap = false;
-                                app.chat_widget.cancel_year_recap_check();
-                            }
                             if is_input
                                 && !app.reconnect.offline
                                 && pending_startup_draft.is_none()
@@ -2481,17 +2444,6 @@ See the Codex keymap documentation for supported actions and examples."
                                 &mut pending_startup_submission,
                             );
                         }
-                        if offer_recap
-                            && pending_startup_draft.is_none()
-                            && !waiting_for_initial_session_configured
-                            && app.root_thread_id().is_some()
-                            && app.root_thread_id() == app.chat_widget.thread_id()
-                            && app_event_rx.is_empty()
-                            && !app.has_queued_startup_protected_request()
-                        {
-                            offer_recap = false;
-                            app.chat_widget.check_year_recap();
-                        }
                         if terminal_color_probe_pending
                             && app.ready_for_terminal_color_probe(!app_event_rx.is_empty())
                         {
@@ -2536,7 +2488,6 @@ See the Codex keymap documentation for supported actions and examples."
         if let Err(err) = backends.shutdown().await {
             tracing::warn!(error = %err, "failed to shut down embedded app server");
         }
-        let clear_pet_result = tui.clear_ambient_pet_image();
         let clear_images = tui.terminal.clear_frame_images(&mut tui.retained_images);
         let clear_result = clear_images.and(tui.terminal.clear());
         if let Some(task) = app.daemon_restart.take()
@@ -2549,14 +2500,10 @@ See the Codex keymap documentation for supported actions and examples."
         // Keep the alternate screen active until the outer guard restores both keyboard stacks.
         let exit_reason = match exit_reason_result {
             Ok(exit_reason) => {
-                clear_pet_result?;
                 clear_result?;
                 exit_reason
             }
             Err(err) => {
-                if let Err(clear_pet_err) = clear_pet_result {
-                    tracing::warn!(error = %clear_pet_err, "failed to clear ambient pet image");
-                }
                 if let Err(clear_err) = clear_result {
                     tracing::warn!(error = %clear_err, "failed to clear terminal UI");
                 }

@@ -8,8 +8,7 @@ pub(super) mod target;
 mod tests;
 
 use super::*;
-use crate::empty_state_animation::ComposerState;
-use crate::empty_state_animation::EmptyStateAnimation;
+use crate::empty_state::ComposerState;
 use crate::key_hint::ShortcutHint;
 use crate::keymap::KeymapContext::Composer;
 use codex_app_server_protocol::ThreadSettings;
@@ -80,7 +79,6 @@ pub(super) struct Offer {
     pub(super) resumed: bool,
     key: String,
     started: Option<Instant>,
-    drift: Option<Rect>,
 }
 
 enum Candidate {
@@ -227,7 +225,6 @@ impl App {
         Some(Offer {
             key,
             started: start.then(Instant::now).or_else(|| last?.0.started),
-            drift: last.and_then(|(o, _)| o.drift),
             thread,
             provider: widget.config_ref().model_provider_id.clone(),
             source: source.to_owned(),
@@ -279,7 +276,6 @@ impl App {
                 key.kind == KeyEventKind::Press
                     && offer.shortcut.is_some()
                     && self.keymap.composer.queue.is_pressed(*key)
-                    && !self.voice_toggle_pressed(*key)
             }
             TuiEvent::Mouse(mouse) => {
                 offer.pointer
@@ -467,7 +463,6 @@ impl Offer {
         area: Rect,
         buffer: &mut Buffer,
         art: bool,
-        blossom: &EmptyStateAnimation,
     ) -> Option<(Rect, Option<Duration>)> {
         let title = match self.effort {
             Some(_) => format!("{} is here", self.name).bold(),
@@ -481,26 +476,19 @@ impl Offer {
             |width, y, height| Rect::new(area.x + (area.width - width) / 2, y, width, height);
         let rows = area.height.saturating_sub(4).min(star::HEIGHT);
         let (y, tick) = if art && rows >= 8 {
-            // Leave room for the blossom to open without moving the action underneath it.
             let slack = area.height - rows - 3;
             let y = area.y + (slack / 2 + 3).min(slack);
             let stage = centered(area.width.min(star::WIDTH), y, rows);
-            self.drift = self
-                .drift
-                .or_else(|| blossom.visible_stage())
-                .filter(|from| self.started.is_some() && from.intersection(area) == *from);
             let tick = star::render(
                 stage,
                 buffer,
                 self.started.map(|at| at.elapsed()),
                 crate::motion::elapsed_since_start(),
-                self.drift.map(|from| (from, blossom)),
                 &self.target,
             );
             (y + rows + 1, tick)
         } else {
             self.started = None;
-            self.drift = None;
             (area.y + (area.height - 2) / 2, None)
         };
         let target = centered(action.width() as u16, y + 1, 1);

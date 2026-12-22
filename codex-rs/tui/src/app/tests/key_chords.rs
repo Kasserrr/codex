@@ -1574,16 +1574,6 @@ async fn transcript_fixed_keys_take_precedence_over_pager_chord_prefixes() -> Re
         );
         app.reset_external_editor_state(&mut tui);
     }
-    for voice in ["f9", "f9 v"] {
-        app.keymap = RuntimeKeymap::from_config(&toml::from_str(&format!(
-            "[chat]\ntoggle_voice = '{voice}'\n[pager]\nclose_transcript = 'f9'"
-        ))?)
-        .unwrap();
-        app.open_transcript_overlay(&mut tui);
-        press(&mut app, &mut tui, &mut app_server, KeyCode::F(9).into()).await?;
-        assert!(!app.transcript_view.is_detailed());
-        assert!(!app.key_chord_matcher.is_pending());
-    }
     app.keymap = RuntimeKeymap::from_config(&toml::from_str(
         "[global]\nfind_transcript = 'f6 f'\n[pager]\nscroll_down = 'f6'",
     )?)
@@ -2477,7 +2467,7 @@ async fn key_capture_rejects_unusable_list_shortcuts_through_app() -> Result<()>
 }
 
 #[tokio::test]
-async fn key_capture_receives_voice_shortcut_and_chord_prefix() -> Result<()> {
+async fn key_capture_receives_shortcut_and_chord_prefix() -> Result<()> {
     let (mut app, mut rx, _op_rx) = super::make_test_app_with_channels().await;
     let mut app_server = start_config_write_test_app_server(&app).await?;
     let mut tui = crate::tui::test_support::make_test_tui()?;
@@ -2489,13 +2479,10 @@ async fn key_capture_receives_voice_shortcut_and_chord_prefix() -> Result<()> {
     app.threads
         .side_threads
         .insert(child, super::SideThreadState::new(parent));
-    let f8 = KeyCode::F(8).into();
     let f12 = KeyCode::F(12).into();
     for (config, key, expected) in [
         ("", RUSSIAN_CTRL_C, "ctrl-с"),
         ("", RUSSIAN_CTRL_D, "ctrl-в"),
-        ("", f8, "f8"),
-        ("[chat]\ntoggle_voice = 'f8 v'", f8, "f8"),
         ("[global]\nhide_pane = 'f12'", f12, "f12"),
         ("[global]\nhide_all_sidebars = 'f12 o'", f12, "f12"),
         ("[global]\nfocus_main_composer = 'f12'", f12, "f12"),

@@ -329,15 +329,6 @@ impl TranscriptView {
             return;
         };
         self.cancel_beginning();
-        if self.has_dot_focus()
-            && self.select_mode.is_some()
-            && self
-                .selection
-                .as_ref()
-                .is_some_and(|s| s.start.key != anchor.key)
-        {
-            return;
-        }
         if let Some(mode) = &mut self.select_mode {
             mode.cancel_pending();
         }
@@ -460,15 +451,6 @@ impl TranscriptView {
         else {
             return;
         };
-        if self.has_dot_focus()
-            && self.select_mode.is_some()
-            && self
-                .selection
-                .as_ref()
-                .is_some_and(|s| s.start.key != end.key)
-        {
-            return;
-        }
         let Some(mut selection) = self.selection.take() else {
             return;
         };
@@ -758,7 +740,6 @@ impl TranscriptView {
             | ViewAction::CopyOnSelect(text)
             | ViewAction::PrimarySelection(text)
             | ViewAction::CopyAndFollow(text) => text.as_str(),
-            ViewAction::Dot(_) => return None,
             ViewAction::Changed
             | ViewAction::ExitSelectMode
             | ViewAction::OpenAgent(_)

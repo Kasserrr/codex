@@ -23,9 +23,6 @@ use crate::tui::TuiEvent;
 impl StartupDraftPump {
     pub(super) fn handle_event(&mut self, tui: &mut Tui, event: TuiEvent) -> io::Result<()> {
         let screen_size = tui.screen_size_for_event(&event)?;
-        if matches!(&event, TuiEvent::Resize(_) | TuiEvent::Resume) {
-            self.blossom.get_mut().invalidate_window_size();
-        }
         if tui.dismiss_shortcut_on_input(&event, &mut self.key_chord_matcher) {
             return Ok(());
         }
@@ -192,27 +189,7 @@ impl StartupDraftPump {
                 }
             }
             TuiEvent::Draw | TuiEvent::Resize(_) | TuiEvent::Resume | TuiEvent::FocusGained => {}
-            TuiEvent::FocusLost => {
-                self.blossom.borrow_mut().cancel_replay();
-                return Ok(());
-            }
-            TuiEvent::Mouse(mouse) => {
-                if !tui.is_owned_screen()
-                    || self.initial_screen != StartupDraftInitialScreen::Composer
-                    || !matches!(
-                        self.session_action,
-                        super::StartupDraftSessionAction::New
-                            | super::StartupDraftSessionAction::NewWhileRunning
-                    )
-                {
-                    return Ok(());
-                }
-                // Size, composer, and modal ownership must be current before hit testing.
-                self.draw(tui, screen_size)?;
-                if !self.blossom.borrow_mut().handle_mouse(mouse) {
-                    return Ok(());
-                }
-            }
+            TuiEvent::FocusLost | TuiEvent::Mouse(_) => return Ok(()),
         }
         crate::startup_recovery::remember(self.bottom_pane.composer_recovery_snapshot());
         if self.initial_screen == StartupDraftInitialScreen::Composer {

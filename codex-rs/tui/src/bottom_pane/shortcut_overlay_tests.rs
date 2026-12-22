@@ -278,18 +278,18 @@ fn shortcut_overlay_keyboard_follows_held_modifiers() {
     );
     props.mode = FooterMode::ShortcutOverlay(ShortcutView::Keyboard(ModifierLayers::default()));
     for width in [91, 92] {
-        let rendered = super::guide_lines(&props, width, /*height*/ 18);
+        let rendered = super::guide_lines(&props, width, /*height*/ 17);
         let text = ratatui::text::Text::from(rendered.clone()).to_string();
-        assert!(rendered.len() <= 18);
+        assert!(rendered.len() <= 17);
         assert!(text.contains("Esc") && text.contains("F1: Change"));
     }
     assert_eq!(
-        super::guide_lines(&props, /*width*/ 92, /*height*/ 18),
-        super::guide_lines(&props, /*width*/ 91, /*height*/ 18),
+        super::guide_lines(&props, /*width*/ 92, /*height*/ 17),
+        super::guide_lines(&props, /*width*/ 91, /*height*/ 17),
     );
     assert_ne!(
         super::guide_lines(&props, /*width*/ 92, /*height*/ usize::MAX),
-        super::guide_lines(&props, /*width*/ 92, /*height*/ 18),
+        super::guide_lines(&props, /*width*/ 92, /*height*/ 17),
     );
     for (width, height) in [(68, usize::MAX), (80, 12)] {
         let fallback =

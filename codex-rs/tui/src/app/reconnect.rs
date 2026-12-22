@@ -364,10 +364,6 @@ impl App {
     }
 
     pub(super) fn reconnect_thread_id(&self) -> Option<ThreadId> {
-        // Dot rooms are independent of app-server conversations. Resume the parked coding thread.
-        if self.chat_widget.dot_room.is_some() {
-            return self.threads.dots.origin;
-        }
         self.current_displayed_thread_id()
     }
 
@@ -383,16 +379,6 @@ impl App {
                 self.chat_widget.restore_user_message_to_composer(message);
             }
             let backend_id = self.selected_backend_id();
-            if self
-                .voice_owner_thread_id()
-                .is_some_and(|thread| self.thread_view_key(thread).backend_id == backend_id)
-            {
-                if let Some(owner) = self.background_voice.as_mut() {
-                    owner.record_realtime_disconnect_failure();
-                    owner.reset_realtime_conversation();
-                }
-                self.retire_background_voice();
-            }
             self.saved_openings.abandon();
             for pane in self.threads.sidebars.values_mut() {
                 pane.invalidate_discovery(Some(backend_id));
@@ -449,9 +435,6 @@ impl App {
                 }
                 ReconnectPresentation::Conversation
             };
-            if self.chat_widget.dot_room.is_some() && self.threads.dots.origin.is_none() {
-                self.reconnect.presentation = ReconnectPresentation::Overview;
-            }
             if (self.agents_overview.workspace.is_open()
                 || self.reconnect.presentation == ReconnectPresentation::Overview)
                 && let Ok(mut state) = self.agents_overview.view_state.lock()
@@ -516,7 +499,6 @@ impl App {
         receiver: &mut mpsc::UnboundedReceiver<AppEvent>,
     ) {
         let (tx, rx) = mpsc::unbounded_channel();
-        self.app_event_tx.system_sleep.replace(tx.clone());
         self.app_event_tx = self.app_event_tx.new_scope(tx.clone());
         self.pending_thread_switch_resets = 0;
         self.retain_views_for_reset(/*keep_subscribed_views*/ false);
@@ -578,16 +560,6 @@ impl App {
             active != started.session.active_permission_profile && active.as_ref() != confirmed
         });
         let mut input = self.chat_widget.capture_thread_input_state();
-        let left_dot = self.chat_widget.dot_room.is_some();
-        if left_dot {
-            input = if let Some(channel) =
-                displayed.and_then(|id| self.threads.thread_event_channels.get(&id))
-            {
-                channel.store.lock().await.input_state.clone()
-            } else {
-                None
-            };
-        }
         if let Some(input) = input.as_mut() {
             input.reconnect_pending = true;
         }
@@ -595,7 +567,6 @@ impl App {
         self.rotate_event_receiver(app_event_rx);
         // Snapshot completions target the discarded receiver, even on the same backend.
         self.model_preview_load = None;
-        self.retain_unconfirmed_dot_sends();
         self.backtrack.revert_queued = false;
         // The old timer targets the discarded channel, so a new preview can be scheduled.
         self.config_notification_test_pending = None;
@@ -747,7 +718,6 @@ impl App {
         } else {
             self.thread_views.detach();
             self.task_root = None;
-            self.park_dot();
             let init = self.chatwidget_init_for_forked_or_resumed_thread(
                 tui,
                 self.config.clone(),
@@ -788,18 +758,6 @@ impl App {
         if self.chat_widget.refresh_config_panel(/*notice*/ None) {
             self.app_event_tx
                 .send(AppEvent::RefreshConfigReasoningSummary);
-        }
-        self.threads.dots.directory = Default::default();
-        self.restart_dot_subscription();
-        if left_dot {
-            self.threads.dots.origin = None;
-            self.recheck_dot_login(app_server);
-            if let Some(id) = displayed {
-                self.app_event_tx
-                    .send(AppEvent::Dot(crate::dot::Event::RestoreCodingView(id)));
-            }
-        } else if self.overview_selected_index().is_some() {
-            self.discover_dot_for_agents(app_server);
         }
         if self.agents_overview.workspace.is_open()
             || self.reconnect.presentation == ReconnectPresentation::Overview

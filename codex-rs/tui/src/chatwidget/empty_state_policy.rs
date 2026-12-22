@@ -2,8 +2,8 @@
 //! Content eligibility is latched off independently of temporary view ownership.
 
 use super::*;
-use crate::empty_state_animation::ComposerState;
-use crate::empty_state_animation::is_startup_cell;
+use crate::empty_state::ComposerState;
+use crate::empty_state::is_startup_cell;
 
 impl ChatWidget {
     pub(crate) fn welcome_models(&self) -> Option<&[ModelPreset]> {
@@ -29,16 +29,16 @@ impl ChatWidget {
             return;
         }
         // Model and usage warnings can arrive before the first submission.
-        // Stop the animation but keep the suggested commands available.
+        // End the first screen but keep the suggested commands available.
         if cell.as_any().is::<history_cell::WarningHistoryCell>() {
-            self.empty_state_animation.borrow_mut().dismiss();
+            self.first_screen_eligible.set(false);
         } else {
             self.dismiss_empty_state();
         }
     }
 
     pub(super) fn dismiss_empty_state(&mut self) {
-        self.empty_state_animation.borrow_mut().dismiss();
+        self.first_screen_eligible.set(false);
         self.dismiss_getting_started();
     }
 
@@ -55,19 +55,12 @@ impl ChatWidget {
             .active_cell
             .as_deref()
             .into_iter()
-            .chain(
-                self.realtime_conversation
-                    .pending_history_cells
-                    .iter()
-                    .chain(self.realtime_conversation.live_transcript_cells())
-                    .map(AsRef::as_ref),
-            )
             .all(is_startup_cell);
         if !startup_only
             || self.is_user_turn_pending_or_running()
             || self.initial_user_message.is_some()
         {
-            self.empty_state_animation.borrow_mut().dismiss();
+            self.first_screen_eligible.set(false);
         }
         match self.external_editor_state {
             ExternalEditorState::Requested | ExternalEditorState::Active => None,

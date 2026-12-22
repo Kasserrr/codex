@@ -191,16 +191,8 @@ impl ChatWidget {
                     self.on_modal_or_popup_closed();
                 }
                 self.safety_recourse = None;
-                if from_replay {
-                    self.restore_realtime_transcripts_before_turn(&notification.turn.id);
-                } else {
-                    self.anchor_realtime_transcripts_before_turn(&notification.turn.id);
-                }
                 if replay_kind.is_none() {
-                    self.clear_misalignment_for_new_turn(
-                        &notification.turn.id,
-                        MisalignmentTurnSource::ServerNotification,
-                    );
+                    self.clear_misalignment_for_new_turn(&notification.turn.id);
                 }
                 if let Some(editor) = &mut self.bottom_pane.questions {
                     editor.expire_before_turn(&notification.turn.id);
@@ -227,7 +219,6 @@ impl ChatWidget {
                 {
                     self.pending_cloud_status = None;
                 }
-                self.restore_realtime_transcripts_before_turn(&notification.turn.id);
                 if replay_kind == Some(ReplayKind::ThreadSnapshot)
                     || self.last_turn_id() == Some(notification.turn.id.as_str())
                 {
@@ -257,16 +248,10 @@ impl ChatWidget {
                 self.handle_item_completed_notification(notification, replay_kind);
             }
             ServerNotification::AgentMessageDelta(notification) => {
-                self.restore_realtime_transcripts_before_turn(&notification.turn_id);
                 if !self
                     .transcript
                     .has_replayed_cloud_text(&notification.turn_id, &notification.item_id)
                     && !self.is_realtime_delegated_reasoning_turn(&notification.turn_id)
-                    && (from_replay
-                        || !self.is_realtime_delegated_agent_item(
-                            &notification.turn_id,
-                            &notification.item_id,
-                        ))
                 {
                     self.on_keyed_agent_message_delta(
                         (notification.turn_id, notification.item_id),
@@ -275,7 +260,6 @@ impl ChatWidget {
                 }
             }
             ServerNotification::PlanDelta(notification) => {
-                self.restore_realtime_transcripts_before_turn(&notification.turn_id);
                 self.on_plan_delta(notification.delta);
             }
             ServerNotification::ReasoningSummaryTextDelta(notification) => {
@@ -495,40 +479,13 @@ impl ChatWidget {
                     self.on_shutdown_complete();
                 }
             }
-            // Before we attach this call, a shared daemon can still be
-            // broadcasting the previous terminal's call on this thread.
+            // Another client's voice call on this thread is not presented here.
             ServerNotification::ThreadRealtimeStarted(_)
             | ServerNotification::ThreadRealtimeTranscriptDelta(_)
             | ServerNotification::ThreadRealtimeTranscriptDone(_)
             | ServerNotification::ThreadRealtimeError(_)
             | ServerNotification::ThreadRealtimeClosed(_)
-                if self.realtime_conversation.startup_abort.is_some() => {}
-            ServerNotification::ThreadRealtimeStarted(_) => {
-                if !from_replay {
-                    self.on_realtime_conversation_started();
-                }
-            }
-            ServerNotification::ThreadRealtimeTranscriptDelta(notification) => {
-                if !from_replay {
-                    self.on_realtime_transcript_delta(notification.role, notification.delta);
-                }
-            }
-            ServerNotification::ThreadRealtimeTranscriptDone(notification) => {
-                if !from_replay {
-                    self.on_realtime_transcript_done(notification.role, notification.text);
-                }
-            }
-            ServerNotification::ThreadRealtimeError(notification) => {
-                if !from_replay {
-                    self.on_realtime_error(notification.message, RealtimeFailureCause::Backend);
-                }
-            }
-            ServerNotification::ThreadRealtimeClosed(notification) => {
-                if !from_replay {
-                    self.on_realtime_conversation_closed(notification.reason);
-                }
-            }
-            ServerNotification::ServerRequestResolved(_)
+            | ServerNotification::ServerRequestResolved(_)
             | ServerNotification::AccountUpdated(_)
             | ServerNotification::GatewayOAuthChanged(_)
             | ServerNotification::AccountRateLimitsUpdated(_)
@@ -660,11 +617,6 @@ impl ChatWidget {
                             .map_or(ThreadItemRenderSource::Live, ThreadItemRenderSource::Replay),
                     );
                 }
-                if replay_kind.is_none()
-                    && let Some((item, _)) = last_agent_message
-                {
-                    self.speak_completed_realtime_delegation(&notification.turn.id, item);
-                }
                 if finish_questions {
                     self.finish_async_questions(&notification.turn.id);
                 }
@@ -731,7 +683,7 @@ impl ChatWidget {
             TurnStatus::InProgress => {}
         }
         if replay_kind.is_none() {
-            self.finish_realtime_turn(&notification.turn.id);
+            self.forget_realtime_delegated_turn(&notification.turn.id);
         }
         self.turn_lifecycle.completing_turn_id = previous_completion;
         self.thread_usage.replaying_turn_completion = was_replaying_turn_completion;
@@ -742,16 +694,17 @@ impl ChatWidget {
         notification: ItemStartedNotification,
         replay_kind: Option<ReplayKind>,
     ) {
-        self.restore_realtime_transcripts_before_turn(&notification.turn_id);
         match notification.item.payload {
             ThreadItemPayload::UserMessage {
                 content, client_id, ..
             } if replay_kind.is_none() => {
                 self.hold_cloud_steer_retry(&notification.turn_id, client_id.as_deref());
-                self.note_realtime_user_item_started(&notification.turn_id, &content);
+                if realtime_delegation_input(&content).is_some() {
+                    self.remember_realtime_delegated_reasoning_turn(&notification.turn_id);
+                }
             }
             ThreadItemPayload::UserMessage { content, .. }
-                if realtime::realtime_delegation_input(&content).is_some() =>
+                if realtime_delegation_input(&content).is_some() =>
             {
                 self.remember_realtime_delegated_reasoning_turn(&notification.turn_id);
             }
@@ -761,12 +714,9 @@ impl ChatWidget {
                 questions,
                 ..
             } => {
-                let delegated = replay_kind.is_none()
-                    && self.is_realtime_delegated_agent_item(&notification.turn_id, &id);
                 // Some streams carry their first text on item/started. Async questions
                 // render with their choices on completion.
-                if delegated
-                    || self.is_realtime_delegated_reasoning_turn(&notification.turn_id)
+                if self.is_realtime_delegated_reasoning_turn(&notification.turn_id)
                     || self
                         .transcript
                         .has_replayed_cloud_text(&notification.turn_id, &id)
@@ -883,15 +833,11 @@ impl ChatWidget {
         notification: ItemCompletedNotification,
         replay_kind: Option<ReplayKind>,
     ) {
-        self.restore_realtime_transcripts_before_turn(&notification.turn_id);
         if replay_kind.is_none()
             && self.is_realtime_delegated_reasoning_turn(&notification.turn_id)
-            && realtime::is_private_realtime_agent_item(&notification.item.payload)
+            && is_private_realtime_agent_item(&notification.item.payload)
             && !matches!(&notification.item.payload, ThreadItemPayload::AgentMessage { id, .. } | ThreadItemPayload::Reasoning { id, .. }
-            if matches!(
-                self.realtime_conversation.agent_items.get(&(notification.turn_id.clone(), id.clone())),
-                Some(realtime::RealtimeAgentItemOrigin::Typed)
-            ))
+            if self.is_typed_reasoning_item(&notification.turn_id, id))
         {
             return;
         }
@@ -944,7 +890,7 @@ pub(crate) fn final_agent_message(
             text,
             phase: Some(MessagePhase::FinalAnswer) | None,
             ..
-        } if !realtime_delegated || !realtime::is_private_realtime_agent_item(item) => {
+        } if !realtime_delegated || !is_private_realtime_agent_item(item) => {
             Some((item, text.as_str()))
         }
         _ => None,

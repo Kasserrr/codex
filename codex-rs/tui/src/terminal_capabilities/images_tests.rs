@@ -27,29 +27,29 @@ impl Drop for EnvVarGuard {
 }
 
 #[test]
-fn pet_image_support_prefers_multiplexer_safety() {
+fn image_support_prefers_multiplexer_safety() {
     assert_eq!(
-        pet_image_support_for_terminal(&terminal_info_for_test(
+        image_support_for_terminal(&terminal_info_for_test(
             TerminalName::Ghostty,
             Some(Multiplexer::Tmux { version: None }),
             Some("Ghostty"),
             /*term*/ None,
         )),
-        PetImageSupport::Unsupported(PetImageUnsupportedReason::RequiresVirtualPlacement)
+        ImageSupport::Unsupported(ImageUnsupportedReason::RequiresVirtualPlacement)
     );
     assert_eq!(
-        pet_image_support_for_terminal(&terminal_info_for_test(
+        image_support_for_terminal(&terminal_info_for_test(
             TerminalName::Kitty,
             Some(Multiplexer::Zellij { version: None }),
             Some("kitty"),
             /*term*/ None,
         )),
-        PetImageSupport::Unsupported(PetImageUnsupportedReason::UnsafePanePlacement)
+        ImageSupport::Unsupported(ImageUnsupportedReason::UnsafePanePlacement)
     );
 }
 
 #[test]
-fn pet_image_support_detects_iterm2_kitty_file_graphics() {
+fn image_support_detects_iterm2_kitty_file_graphics() {
     for info in [
         terminal_info_with_version_for_test(
             TerminalName::Iterm2,
@@ -67,14 +67,14 @@ fn pet_image_support_detects_iterm2_kitty_file_graphics() {
         ),
     ] {
         assert_eq!(
-            pet_image_support_for_terminal(&info),
-            PetImageSupport::Supported(ImageProtocol::KittyLocalFile)
+            image_support_for_terminal(&info),
+            ImageSupport::Supported(ImageProtocol::KittyLocalFile)
         );
     }
 }
 
 #[test]
-fn pet_image_support_rejects_old_iterm2_versions() {
+fn image_support_rejects_old_iterm2_versions() {
     for info in [
         terminal_info_with_version_for_test(
             TerminalName::Iterm2,
@@ -99,25 +99,14 @@ fn pet_image_support_rejects_old_iterm2_versions() {
         ),
     ] {
         assert_eq!(
-            pet_image_support_for_terminal(&info),
-            PetImageSupport::Unsupported(PetImageUnsupportedReason::UpgradeRequired)
+            image_support_for_terminal(&info),
+            ImageSupport::Unsupported(ImageUnsupportedReason::UpgradeRequired)
         );
     }
 }
 
 #[test]
-fn pet_image_support_old_iterm2_message_mentions_upgrade() {
-    let message = PetImageSupport::Unsupported(PetImageUnsupportedReason::UpgradeRequired)
-        .unsupported_message();
-
-    assert_eq!(
-        message,
-        Some("Pets require iTerm2 3.6 or newer. Upgrade iTerm2 to use terminal pets.")
-    );
-}
-
-#[test]
-fn pet_image_support_detects_kitty_graphics_terminals() {
+fn image_support_detects_kitty_graphics_terminals() {
     for info in [
         terminal_info_for_test(
             TerminalName::Ghostty,
@@ -163,8 +152,8 @@ fn pet_image_support_detects_kitty_graphics_terminals() {
         ),
     ] {
         assert_eq!(
-            pet_image_support_for_terminal(&info),
-            PetImageSupport::Supported(ImageProtocol::Kitty)
+            image_support_for_terminal(&info),
+            ImageSupport::Supported(ImageProtocol::Kitty)
         );
     }
 }
@@ -200,7 +189,7 @@ fn orca_graphics_require_a_direct_terminal_and_advertised_protocol() {
 }
 
 #[test]
-fn pet_image_support_detects_sixel_terminals() {
+fn image_support_detects_sixel_terminals() {
     for info in [
         terminal_info_for_test(
             TerminalName::Unknown,
@@ -228,15 +217,15 @@ fn pet_image_support_detects_sixel_terminals() {
         ),
     ] {
         assert_eq!(
-            pet_image_support_for_terminal(&info),
-            PetImageSupport::Supported(ImageProtocol::Sixel)
+            image_support_for_terminal(&info),
+            ImageSupport::Supported(ImageProtocol::Sixel)
         );
     }
 }
 
 #[test]
 #[serial]
-fn wezterm_env_uses_kitty_graphics_for_ambient_pets() {
+fn wezterm_env_uses_kitty_graphics() {
     let _tmux = EnvVarGuard::new("TMUX", /*value*/ None);
     let _tmux_pane = EnvVarGuard::new("TMUX_PANE", /*value*/ None);
     let _zellij = EnvVarGuard::new("ZELLIJ", /*value*/ None);
@@ -254,7 +243,7 @@ fn wezterm_env_uses_kitty_graphics_for_ambient_pets() {
             /*term_program*/ None,
             /*term*/ None,
         )),
-        PetImageSupport::Supported(ImageProtocol::Kitty)
+        ImageSupport::Supported(ImageProtocol::Kitty)
     );
     assert_eq!(
         image_support_for_terminal_environment(&terminal_info_for_test(
@@ -263,20 +252,20 @@ fn wezterm_env_uses_kitty_graphics_for_ambient_pets() {
             Some("Orca"),
             /*term*/ None,
         )),
-        PetImageSupport::Unsupported(PetImageUnsupportedReason::Terminal)
+        ImageSupport::Unsupported(ImageUnsupportedReason::Terminal)
     );
 }
 
 #[test]
-fn pet_image_support_rejects_unknown_terminals() {
+fn image_support_rejects_unknown_terminals() {
     assert_eq!(
-        pet_image_support_for_terminal(&terminal_info_for_test(
+        image_support_for_terminal(&terminal_info_for_test(
             TerminalName::Unknown,
             /*multiplexer*/ None,
             /*term_program*/ None,
             Some("xterm-256color"),
         )),
-        PetImageSupport::Unsupported(PetImageUnsupportedReason::Terminal)
+        ImageSupport::Unsupported(ImageUnsupportedReason::Terminal)
     );
 }
 

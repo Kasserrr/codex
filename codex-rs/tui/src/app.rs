@@ -238,7 +238,6 @@ mod connector_mentions;
 mod conversation_workspace;
 mod daemon_menu;
 mod daybreak;
-mod dots;
 mod empty_state_policy;
 mod event_dispatch;
 mod exit_summary;
@@ -268,13 +267,10 @@ mod native_history;
 mod owned_transcript;
 mod pending_interactive_replay;
 mod permission_shortcuts;
-mod pets;
 mod platform_actions;
 mod plugin_mentions;
 pub(crate) mod provider;
 mod rate_limit_refresh;
-mod realtime_delivery;
-mod realtime_settings;
 mod reasoning_replay;
 mod recap;
 mod reconnect;
@@ -344,7 +340,6 @@ mod user_verification_errors;
 mod user_verification_requests;
 mod view_history;
 mod view_routing;
-mod voice_owner;
 #[cfg(test)]
 #[path = "app/warnings_tests.rs"]
 mod warnings_tests;
@@ -603,7 +598,6 @@ pub(crate) struct App {
     statusline_metrics: crate::statusline_metrics::StatuslineMetrics,
     provider_writes: HashMap<crate::backend_id::BackendId, crate::model_catalog::ProviderWrite>,
     feature_write_lock: Arc<tokio::sync::Mutex<()>>,
-    voice_settings_pending: bool,
     config_notification_test_generation: u64,
     config_notification_test_pending: Option<u64>,
     model_catalog: Arc<ModelCatalog>,
@@ -617,7 +611,6 @@ pub(crate) struct App {
     workspace_command_runner: Option<WorkspaceCommandRunner>,
     /// Legacy bootstrap and server-setting inputs; local preferences live in `local_settings`.
     pub(crate) config: Config,
-    realtime_call_client: Arc<crate::realtime_call::Client>,
     pub(crate) local_settings: crate::local_settings::LocalSettings,
     backend_preference_context: backend_selection::BackendPreferenceContext,
     launch_cwd: PathBuf,
@@ -679,7 +672,6 @@ pub(crate) struct App {
     windows_sandbox: WindowsSandboxState,
 
     threads: BackendThreads,
-    background_voice: Option<voice_owner::BackgroundVoice>,
     /// Track title generation across thread switches and deduplicate automatic requests.
     /// Each pending Cloud title or dynamic-tool reply holds a receiver until its write finishes.
     cloud_title_shutdown: tokio::sync::watch::Sender<()>,
@@ -1049,21 +1041,6 @@ impl App {
         {
             self.chat_widget.acknowledge_program_status();
         }
-        if self.overlay.is_none()
-            && self.chat_widget.dot_reply.is_some()
-            && self.chat_widget.no_modal_or_popup_active()
-            && !self.transcript_view.has_active_interaction()
-            && let TuiEvent::Key(key) = &event
-            && key.kind == KeyEventKind::Press
-            && key.code == KeyCode::Esc
-            && key.modifiers.is_empty()
-            && !self.chat_widget.should_handle_vim_insert_escape(*key)
-        {
-            self.chat_widget.dot_reply = None;
-            tui.frame_requester().schedule_frame();
-            return Ok(None);
-        }
-        self.observe_dot_input(tui, &event);
         if let TuiEvent::Key(key) = &event {
             self.backtrack.observe_pending_select_exit_key(*key);
         }
@@ -1139,19 +1116,6 @@ impl App {
         }
         if matches!(event, TuiEvent::Key(_)) && self.copy_composer_selection(tui, event) {
             return Ok(InputTarget::Handled);
-        }
-        if matches!(event, TuiEvent::Resize(_) | TuiEvent::Resume) {
-            self.chat_widget
-                .empty_state_animation
-                .borrow_mut()
-                .invalidate_window_size();
-        }
-        // Resume arrives after suspension; retain the last painted phase across hidden owners.
-        if matches!(event, TuiEvent::Resume) || !tui.is_owned_screen() || self.overlay.is_some() {
-            self.chat_widget
-                .empty_state_animation
-                .borrow_mut()
-                .pause_clock();
         }
         if self.reconnect.offline
             && self.conversation_focus_available(tui)
@@ -1272,32 +1236,6 @@ impl App {
             self.chat_widget.interrupt_config_editor_transition();
         }
 
-        if self.handle_dot_panel_pointer(tui, event) {
-            return Ok(InputTarget::Handled);
-        }
-        if let TuiEvent::Key(key) = event
-            && self.chat_widget.dot_room.is_some()
-            && self.chat_widget.no_modal_or_popup_active()
-            && self.is_side_toggle(*key)
-            && (self.transcript_view.has_dot_focus()
-                || matches!(&self.overlay, Some(Overlay::Transcript(o)) if o.is_dot_exchange() || o.is_select_mode()))
-            // The Dot switch yields only when the chord can actually hide a pane.
-            && !matches!(self.key_chord_matcher.clone().advance(
-                *key, &self.keymap.chords, self.key_chord_contexts(tui),
-            ), crate::keymap::KeyChordMatch::Completed(action)
-                if self.keymap.app.hide_all_sidebars.is_pressed(action) && self.can_hide_all_sidebars())
-        {
-            self.cancel_pending_key_chord();
-            if matches!(&self.overlay, Some(Overlay::Transcript(o)) if o.is_dot_exchange()) {
-                self.close_transcript_overlay(tui);
-            }
-            if let Some(Overlay::Transcript(overlay)) = &mut self.overlay {
-                let bookmark = overlay.bookmark();
-                self.close_transcript_overlay(tui);
-                self.transcript_view.restore_bookmark(bookmark);
-            }
-            return Ok(InputTarget::SharedKey(*key));
-        }
         let view = self.thread_views.current_mut();
         if self.overlay.is_none()
             && view
@@ -1412,15 +1350,7 @@ impl App {
             defer_inline_draw,
         } = frame;
         let idle_draw = matches!(event, TuiEvent::Draw);
-        // Transcript interactions consume otherwise-unhandled keys; let enabled voice controls
-        // reach App.
-        if !matches!(&event, TuiEvent::Key(key)
-            if self.voice_toggle_pressed(*key)
-                && (!self.transcript_view.owns_interaction_key(*key)
-                    || self.transcript_view.is_select_mode()))
-            && !composer_paste
-            && self.handle_owned_transcript_event(tui, app_server, &event)?
-        {
+        if !composer_paste && self.handle_owned_transcript_event(tui, app_server, &event)? {
             return Ok(InputAction::Handled);
         }
         // Leave browsing before unhandled editing input reaches shortcuts or offline input.
@@ -1444,24 +1374,6 @@ impl App {
                 };
                 event = TuiEvent::Key(key);
             }
-        }
-        if let TuiEvent::Key(key) = &event
-            && self.voice_toggle_pressed(*key)
-        {
-            return Ok(InputAction::ToggleVoice(*key));
-        }
-        if let TuiEvent::Key(key_event) = &event
-            && key_event.kind == KeyEventKind::Press
-            && !self.chat_widget.cloud_connection_pending()
-            && self
-                .active_keymap_contexts()
-                .contains(crate::keymap::KeymapContext::Voice)
-            && self.keymap.chat.toggle_voice_mute.is_pressed(*key_event)
-        {
-            if !self.chat_widget.handle_startup_submission_key(*key_event) {
-                return Ok(InputAction::Mute);
-            }
-            return Ok(InputAction::Handled);
         }
         if self.reconnect.offline
             && !self.chat_widget.keymap_contexts().is_warnings()
@@ -1530,41 +1442,10 @@ impl App {
             tui.frame_requester().schedule_frame();
             return Ok(InputAction::Handled);
         }
-        if draws_history
-            && self.chat_widget.dot_room.is_some()
-            && matches!(self.overlay, Some(Overlay::Transcript(_)))
-        {
-            self.prepare_frame_images(tui);
-            let protocol = self.preview_image_protocol(tui);
-            if let Some(Overlay::Transcript(reader)) = &mut self.overlay {
-                reader.dot_view().image_protocol = protocol;
-                reader.dot_view().cell_size = self.thread_views.current().transcript_view.cell_size;
-            }
-        }
-        let dot_draft = (self.chat_widget.dot_room.is_some()
-            && !self.overlay_owns_input()
-            && tui.is_terminal_focused()
-            && self.chat_widget.no_modal_or_popup_active()
-            && (matches!(event, TuiEvent::Key(_) | TuiEvent::Paste(_))
-                || (idle_draw && self.chat_widget.is_in_paste_burst())))
-        .then(|| self.chat_widget.composer_text_with_pending());
         if self.overlay_owns_input() {
             self.handle_backtrack_overlay_event(tui, app_server, event)?;
         } else {
             match event {
-                TuiEvent::Key(key)
-                    if self.leave_dot_composer(key) || self.handle_dot_reaction_key(tui, key) =>
-                {
-                    tui.frame_requester().schedule_frame();
-                }
-                TuiEvent::Mouse(mouse) if self.dot_composer_focused() => {
-                    if matches!(
-                        mouse.kind,
-                        MouseEventKind::ScrollUp | MouseEventKind::ScrollDown
-                    ) {
-                        self.handle_backtrack_overlay_event(tui, app_server, event)?;
-                    }
-                }
                 TuiEvent::Key(key_event) => {
                     let overview_id = agents_overview::AGENTS_OVERVIEW_VIEW_ID;
                     let overview_was_open = self
@@ -1574,7 +1455,6 @@ impl App {
                     return Ok(InputAction::Key {
                         key: key_event,
                         overview_was_open,
-                        dot_draft,
                     });
                 }
                 TuiEvent::Paste(pasted) => {
@@ -1618,16 +1498,12 @@ impl App {
                         .chat_widget
                         .handle_paste_burst_tick(tui.frame_requester())
                     {
-                        if let Some(previous) = dot_draft {
-                            self.dot_draft_edited(&previous, tui);
-                        }
                         // Paint only. Defer modals and editor handoff until the key is committed.
                         // Keep the Windows console idle until classification. Painting between a
                         // pasted first letter and Enter can cause premature submission in conhost.
                         if !cfg!(windows) && idle_draw && self.chat_widget.prepare_typing_preview()
                         {
-                            let area = self.render_chat_widget_frame(tui, screen_size)?;
-                            self.draw_pet_images(tui, screen_size, area)?;
+                            self.render_chat_widget_frame(tui, screen_size)?;
                             self.chat_widget.finish_typing_preview();
                         } else {
                             tui.defer_screen_size(screen_size);
@@ -1636,9 +1512,6 @@ impl App {
                     }
                     // Allow widgets to process any pending timers before rendering.
                     let had_active_modal = self.chat_widget.has_active_modal();
-                    if let Some(owner) = self.background_voice.as_mut() {
-                        owner.refresh_realtime_microphone_level();
-                    }
                     self.chat_widget.pre_draw_tick();
                     self.preload_cloud_overview_thread(tui.frame_requester());
                     self.refresh_agents_overview_usage(app_server, tui.frame_requester());
@@ -1656,8 +1529,7 @@ impl App {
                             return Ok(InputAction::Handled);
                         }
                     }
-                    let rendered_area =
-                        self.render_chat_frame(tui, screen_size, /*preserve_pet*/ true)?;
+                    self.render_chat_widget_frame(tui, screen_size)?;
                     if drain_input && protect_modal {
                         self.finish_thread_input_drain(tui, ThreadTransition::DiscardTypeahead);
                     }
@@ -1676,7 +1548,6 @@ impl App {
                     {
                         self.discard_startup_modal_input(tui)?;
                     }
-                    self.draw_pet_images(tui, screen_size, rendered_area)?;
                     if self.chat_widget.external_editor_state() == ExternalEditorState::Requested {
                         self.chat_widget
                             .set_external_editor_state(ExternalEditorState::Active);
@@ -1688,15 +1559,6 @@ impl App {
                 }
                 TuiEvent::FocusLost => {}
             }
-        }
-        if let Some(previous) = dot_draft {
-            self.dot_draft_edited(&previous, tui);
-        }
-        if draws_history {
-            self.request_dot_previews(tui);
-        }
-        if idle_draw {
-            self.acknowledge_visible_dot(tui);
         }
         if draws_history {
             let frozen = self.chat_widget.is_external_writer_view();
@@ -1749,7 +1611,6 @@ impl App {
     }
 
     pub(super) fn show_shutdown_feedback(&mut self, tui: &mut tui::Tui) -> Result<()> {
-        self.disable_ambient_pet_before_shutdown(tui)?;
         self.chat_widget.show_shutdown_in_progress();
         let screen_size = tui.prepare_draw_size()?;
         self.handle_draw_pre_render(tui, screen_size)?;
@@ -1758,15 +1619,21 @@ impl App {
         Ok(())
     }
 
-    fn preview_image_protocol(&self, tui: &tui::Tui) -> Option<crate::pets::ImageProtocol> {
+    fn preview_image_protocol(
+        &self,
+        tui: &tui::Tui,
+    ) -> Option<crate::image_protocol::ImageProtocol> {
         match tui.probed_kitty_graphics {
-            Some(true) => Some(crate::pets::ImageProtocol::Kitty),
+            Some(true) => Some(crate::image_protocol::ImageProtocol::Kitty),
             Some(false) => None,
-            None => self.chat_widget.pet_image_support().protocol(),
+            None => self.chat_widget.image_support().protocol(),
         }
     }
 
-    fn prepare_frame_images(&mut self, tui: &tui::Tui) -> Option<crate::pets::ImageProtocol> {
+    fn prepare_frame_images(
+        &mut self,
+        tui: &tui::Tui,
+    ) -> Option<crate::image_protocol::ImageProtocol> {
         let protocol = self.preview_image_protocol(tui);
         let cell_size = protocol.and_then(|_| crate::tui::image_cells::terminal_cell_size());
         self.transcript_view.cell_size = cell_size;
@@ -1780,33 +1647,14 @@ impl App {
     }
 
     fn render_chat_widget_frame(&mut self, tui: &mut tui::Tui, screen_size: Size) -> Result<Rect> {
-        self.render_chat_frame(tui, screen_size, /*preserve_pet*/ false)
-    }
-
-    fn render_chat_frame(
-        &mut self,
-        tui: &mut tui::Tui,
-        screen_size: Size,
-        preserve_pet: bool,
-    ) -> Result<Rect> {
         self.chat_widget.begin_prompt_draw();
         self.chat_widget.bidi_layout = tui.terminal.bidi_layout;
         self.chat_widget
             .set_sparkle_terminal_focus(tui.is_terminal_focused());
-        if self.chat_widget.dot_room.is_some() {
-            self.sync_dot_footer();
-        }
-        if self.dot_overlay_has_input_view() && !tui.is_owned_screen() {
-            return self.render_owned_frame(tui, screen_size, preserve_pet);
-        }
         if tui.is_owned_screen() {
-            return self.render_owned_frame(tui, screen_size, preserve_pet);
+            return self.render_owned_transcript(tui, screen_size);
         }
         self.prepare_frame_images(tui);
-        self.chat_widget
-            .empty_state_animation
-            .borrow_mut()
-            .pause_clock();
         self.sync_warnings();
         let dashboard_visible = self.agents_overview_present();
         let dashboard_was_visible = std::mem::replace(

@@ -35,7 +35,6 @@ use uuid::Uuid;
 #[must_use]
 enum WorkspaceAction {
     Handled,
-    ToggleVoice(KeyEvent),
     FocusMain(KeyBinding),
     HideSidebars(KeyEvent),
     Close,
@@ -299,15 +298,10 @@ impl App {
         app_server: &mut AppServerSession,
         key: KeyEvent,
     ) {
-        if self.cancel_dot_open(tui, app_server, &key).await {
-            tui.frame_requester().schedule_frame();
-            return;
-        }
         let mut action = self.dispatch_workspace_key(tui, key);
         loop {
             match action {
                 WorkspaceAction::Handled => return,
-                WorkspaceAction::ToggleVoice(key) => self.toggle_voice_from_key(tui, key).await,
                 WorkspaceAction::FocusMain(activation) => {
                     if let Err(err) = self.focus_main_composer(tui, app_server).await {
                         self.chat_widget.add_error_message(err.to_string());
@@ -355,9 +349,6 @@ impl App {
         let Some(key) = self.route_key_chord_event(tui, key) else {
             return WorkspaceAction::Handled;
         };
-        if self.voice_toggle_pressed(key) {
-            return WorkspaceAction::ToggleVoice(key);
-        }
         if self
             .agents_overview
             .workspace

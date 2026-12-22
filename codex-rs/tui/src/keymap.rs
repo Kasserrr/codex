@@ -52,10 +52,6 @@ mod unicode_tests;
 mod conflict_tests;
 
 #[cfg(test)]
-#[path = "keymap/voice_tests.rs"]
-mod voice_tests;
-
-#[cfg(test)]
 #[path = "keymap/global_find_tests.rs"]
 mod global_find_tests;
 
@@ -197,10 +193,6 @@ pub(crate) struct ChatKeymap {
     pub(crate) scroll_down: Vec<KeyBinding>,
     /// Open the preset submenu.
     pub(crate) open_presets: Vec<KeyBinding>,
-    /// Start or stop a voice conversation.
-    pub(crate) toggle_voice: Vec<KeyBinding>,
-    /// Toggle capture in the active voice session.
-    pub(crate) toggle_voice_mute: Vec<KeyBinding>,
     pub(crate) chord_hints: Arc<RuntimeChordKeymap>,
     /// Interrupt the active turn.
     pub(crate) interrupt_turn: Vec<KeyBinding>,
@@ -218,14 +210,6 @@ pub(crate) struct ChatKeymap {
     pub(crate) prompt_stack_back: Vec<KeyBinding>,
     /// Skip the focused question.
     pub(crate) skip_question: Vec<KeyBinding>,
-}
-
-impl ChatKeymap {
-    pub(crate) fn voice_mute_hint(&self) -> Option<ShortcutHint> {
-        let action = keymap_action_id("chat", "toggle_voice_mute")?;
-        self.chord_hints
-            .primary_hint(action, &self.toggle_voice_mute)
-    }
 }
 
 /// Composer-level keybindings validated in the second app-scope conflict pass.
@@ -843,7 +827,7 @@ impl RuntimeKeymap {
         let defaults = RuntimeKeymapData::built_in_defaults();
         let mut chords = RuntimeChordKeymap::from_config(keymap)?;
         // Check pane-only prefixes against the resolved defaults. They must not
-        // silently remove Undo or Voice when the conversation is already full width.
+        // silently remove Undo when the conversation is already full width.
         let pane_chords = chords
             .bindings
             .extract_if(.., |binding| {
@@ -857,15 +841,6 @@ impl RuntimeKeymap {
                     || configured_context_alias_is_used(&keymap.list, alias)
                     || configured_context_alias_is_used(&keymap.approval, alias)
             });
-
-        // Voice mute yields to existing shortcuts and chord prefixes.
-        let voice_mute_default_is_shadowed = keymap.chat.toggle_voice_mute.is_none()
-            && (configured_main_surface_alias_is_used(keymap, "f9")
-                || configured_context_alias_is_used(&keymap.vim_search, "f9")
-                || chords.bindings.iter().any(|binding| {
-                    binding.action.context.overlaps(KeymapContext::Voice)
-                        && binding.chord.prefix.parts() == key_hint::plain(KeyCode::F(9)).parts()
-                }));
 
         // New activity defaults yield to existing custom keys and chord prefixes.
         let focus_activity_defaults: Vec<_> = defaults
@@ -1053,37 +1028,10 @@ impl RuntimeKeymap {
             },
         };
 
-        // Voice yields to explicitly configured shortcuts and chord prefixes.
-        let voice_toggle_default_is_shadowed = keymap.chat.toggle_voice.is_none()
-            && (configured_main_surface_alias_is_used(keymap, "f8")
-                || configured_context_alias_is_used(&keymap.vim_search, "f8")
-                || chords.bindings.iter().any(|binding| {
-                    binding.action.context.overlaps(KeymapContext::Chat)
-                        && binding.chord.prefix.parts() == key_hint::plain(KeyCode::F(8)).parts()
-                }));
-
         let mut chat = ChatKeymap {
             scroll_up: resolve_local!(keymap, defaults, chat, scroll_up),
             scroll_down: resolve_local!(keymap, defaults, chat, scroll_down),
             open_presets: resolve_local!(keymap, defaults, chat, open_presets),
-            toggle_voice: if voice_toggle_default_is_shadowed {
-                Vec::new()
-            } else {
-                resolve_bindings(
-                    keymap.chat.toggle_voice.as_ref(),
-                    &defaults.chat.toggle_voice,
-                    "tui.keymap.chat.toggle_voice",
-                )?
-            },
-            toggle_voice_mute: if voice_mute_default_is_shadowed {
-                Vec::new()
-            } else {
-                resolve_bindings(
-                    keymap.chat.toggle_voice_mute.as_ref(),
-                    &defaults.chat.toggle_voice_mute,
-                    "tui.keymap.chat.toggle_voice_mute",
-                )?
-            },
             chord_hints: Arc::clone(&chords),
             interrupt_turn: resolve_bindings(
                 keymap.chat.interrupt_turn.as_ref(),
@@ -2114,8 +2062,6 @@ impl RuntimeKeymapData {
                 scroll_up: default_bindings![],
                 scroll_down: default_bindings![],
                 open_presets: Vec::new(),
-                toggle_voice: default_bindings![plain(KeyCode::F(8))],
-                toggle_voice_mute: default_bindings![plain(KeyCode::F(9))],
                 chord_hints: Arc::default(),
                 interrupt_turn: default_bindings![plain(KeyCode::Esc)],
                 decrease_reasoning_effort: default_bindings![
@@ -2522,7 +2468,6 @@ on another keyboard layout. Choose an ASCII key for consent actions."
                 &self.app.choose_cloud_environment,
             ),
             ("chat.open_presets", &self.chat.open_presets),
-            ("chat.toggle_voice", &self.chat.toggle_voice),
             ("composer.undo", &self.composer.undo),
             ("composer.redo", &self.composer.redo),
             (
@@ -2577,7 +2522,6 @@ on another keyboard layout. Choose an ASCII key for consent actions."
             ("global.sidebar_up", &self.app.sidebar_up),
             ("global.sidebar_down", &self.app.sidebar_down),
             ("chat.open_presets", &self.chat.open_presets),
-            ("chat.toggle_voice", &self.chat.toggle_voice),
             ("composer.undo", &self.composer.undo),
             ("composer.redo", &self.composer.redo),
         ] {
@@ -2656,11 +2600,6 @@ on another keyboard layout. Choose an ASCII key for consent actions."
             ("chat.open_presets", self.chat.open_presets.as_slice()),
             scroll_up,
             scroll_down,
-            ("chat.toggle_voice", self.chat.toggle_voice.as_slice()),
-            (
-                "chat.toggle_voice_mute",
-                self.chat.toggle_voice_mute.as_slice(),
-            ),
             ("chat.interrupt_turn", self.chat.interrupt_turn.as_slice()),
             (
                 "chat.decrease_reasoning_effort",
@@ -2846,11 +2785,6 @@ on another keyboard layout. Choose an ASCII key for consent actions."
                 ("chat.open_presets", self.chat.open_presets.as_slice()),
                 scroll_up,
                 scroll_down,
-                ("chat.toggle_voice", self.chat.toggle_voice.as_slice()),
-                (
-                    "chat.toggle_voice_mute",
-                    self.chat.toggle_voice_mute.as_slice(),
-                ),
                 ("chat.interrupt_turn", self.chat.interrupt_turn.as_slice()),
                 (
                     "chat.decrease_reasoning_effort",

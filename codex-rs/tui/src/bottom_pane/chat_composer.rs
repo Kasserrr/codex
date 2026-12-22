@@ -21,7 +21,7 @@
 //! paste only while the same thread, draft, and cursor remain eligible. Intervening input or focus
 //! loss cancels the pending paste; a late clipboard result cannot overwrite newer input.
 //! Image reads from shortcuts and empty bracketed pastes preserve selection and guard submission.
-//! The live voice strip renders after effort ignition, followed by the Astra sparkle when eligible.
+//! The Astra sparkle renders after effort ignition when eligible.
 //! Owned transcripts keep persistent status below the composer and hints on a separate final row.
 //! Shortcut help opens a grouped action list above the composer and can switch to a keyboard.
 //! Its close hint replaces the final shortcuts row so input and persistent status stay anchored.
@@ -113,7 +113,7 @@
 //! Slash-command dismissal is tracked separately. Pressing `Esc` while the command popup is active
 //! records the first-line `/name` token and keeps the popup closed while that token is unchanged.
 //! Editing the command token clears the dismissal and allows the popup to reopen.
-//! Changes to pet or account usage availability refresh an open popup without changing selection.
+//! Changes to account usage availability refresh an open popup without changing selection.
 //! Tab completes a unique shutdown prefix with the usual trailing space, so the next Tab
 //! submits or queues the command. Enter on an unhighlighted partial match leaves the draft intact.
 //! When completion preserves draft text after a shutdown name, popup Enter keeps it editable.
@@ -258,7 +258,7 @@
 //! erases a held slash also clears the tracked command. An empty main-composer `Esc`
 //! can stop the active flourish. Once shown, it fades out by 15 seconds; command entry, popups, and
 //! focus loss hide the field without restarting that deadline. Rendering runs after the textarea,
-//! placeholder, effort ignition, and voice strip, and draws only in eligible blank cells without
+//! placeholder, and effort ignition, and draws only in eligible blank cells without
 //! overwriting the placeholder or normal cursor. Hidden frames do not schedule animation redraws;
 //! motion settings, the starfield preference, and true-color support also gate the effect.
 //!
@@ -420,7 +420,6 @@ use super::skill_popup::MentionItem;
 use super::skill_popup::SkillPopup;
 use super::slash_commands::ServiceTierCommand;
 use super::slash_commands::SlashCommandItem;
-use super::voice_strip::VoiceStrip;
 use crate::bottom_pane::StatusLine;
 use crate::bottom_pane::StatusLineFocus;
 use crate::history_cell::sanitize_user_text;
@@ -573,7 +572,6 @@ fn parent_owned_command_is_allowed(command: SlashCommand, args: &str) -> bool {
                 | SlashCommand::New
                 | SlashCommand::Clear
                 | SlashCommand::Resume
-                | SlashCommand::App
                 | SlashCommand::Side
                 | SlashCommand::Btw
                 | SlashCommand::Agents
@@ -601,7 +599,6 @@ fn parent_owned_command_is_allowed(command: SlashCommand, args: &str) -> bool {
                 | SlashCommand::Ide
                 | SlashCommand::DebugConfig
                 | SlashCommand::Theme
-                | SlashCommand::Pets
                 | SlashCommand::Ps
                 | SlashCommand::Stop
                 | SlashCommand::MemoryDrop
@@ -688,8 +685,6 @@ pub(crate) struct ChatComposer {
     app_event_tx: AppEventSender,
     history: ChatComposerHistory,
     pub(super) command_center_enabled: bool,
-    pub(super) dots_enabled: bool,
-    pub(super) dot_images: bool,
     // Keep the footer payload out of the composer's stack frame during session navigation.
     footer: Box<FooterState>,
     has_focus: bool,
@@ -698,7 +693,6 @@ pub(crate) struct ChatComposer {
     effort_tier: Option<EffortTier>,
     effort_animation_style: Option<IgnitionStyle>,
     effort_ignition: Option<EffortIgnition>,
-    voice_strip: Option<VoiceStrip>,
     effort_status_line_transition: Option<EffortStatusLineTransition>,
     effort_observed: bool,
     luna_reserve_active: bool,
@@ -729,8 +723,6 @@ pub(crate) struct ChatComposer {
     mentions_v2_enabled: bool,
     goal_command_enabled: bool,
     persistent_command_description: Option<&'static str>,
-    pets_command_enabled: bool,
-    voice_command_enabled: bool,
     worktrees_enabled: bool,
     windows_degraded_sandbox_active: bool,
     side_conversation_active: bool,
@@ -806,8 +798,6 @@ impl ChatComposer {
             app_event_tx,
             history: ChatComposerHistory::new(),
             command_center_enabled: false,
-            dots_enabled: false,
-            dot_images: false,
             footer: Box::new(FooterState {
                 quit_shortcut_expires_at: None,
                 quit_shortcut_key: key_hint::ctrl(KeyCode::Char('c')),
@@ -859,7 +849,6 @@ impl ChatComposer {
                     .primary_hint(KeymapContext::Chat, "decrease_reasoning_effort"),
                 reasoning_up_key: default_keymap
                     .primary_hint(KeymapContext::Chat, "increase_reasoning_effort"),
-                toggle_voice_key: default_keymap.primary_hint(KeymapContext::Chat, "toggle_voice"),
             }),
             has_focus: has_input_focus,
             frame_requester: None,
@@ -867,7 +856,6 @@ impl ChatComposer {
             effort_tier: None,
             effort_animation_style: None,
             effort_ignition: None,
-            voice_strip: None,
             effort_status_line_transition: None,
             effort_observed: false,
             luna_reserve_active: false,
@@ -894,8 +882,6 @@ impl ChatComposer {
             mentions_v2_enabled: false,
             goal_command_enabled: false,
             persistent_command_description: None,
-            pets_command_enabled: false,
-            voice_command_enabled: false,
             worktrees_enabled: false,
             windows_degraded_sandbox_active: false,
             side_conversation_active: false,
@@ -1112,10 +1098,6 @@ impl ChatComposer {
         });
     }
 
-    pub fn set_voice_command_enabled(&mut self, enabled: bool) {
-        self.update_slash_command_catalog(|composer| composer.voice_command_enabled = enabled);
-    }
-
     fn update_slash_command_catalog(&mut self, update: impl FnOnce(&mut Self)) {
         update(self);
         self.sync_popups();
@@ -1166,7 +1148,6 @@ impl ChatComposer {
             keymap.primary_hint(KeymapContext::Chat, "decrease_reasoning_effort");
         self.footer.reasoning_up_key =
             keymap.primary_hint(KeymapContext::Chat, "increase_reasoning_effort");
-        self.footer.toggle_voice_key = keymap.primary_hint(KeymapContext::Chat, "toggle_voice");
     }
 
     pub(crate) fn cancel_vim_count(&mut self) {
@@ -1538,10 +1519,6 @@ impl ChatComposer {
             line.spans.push(vim_mode);
         }
         line
-    }
-
-    pub(crate) fn text_revision(&self) -> u64 {
-        self.draft.textarea.text_revision()
     }
 
     pub(crate) fn current_text_with_pending(&self) -> String {
@@ -5083,7 +5060,6 @@ impl ChatComposer {
             }
         }
         drop(state);
-        self.render_voice_strip(composer_rect, buf);
         self.render_sparkle(
             composer_rect,
             textarea_rect,
@@ -9467,7 +9443,6 @@ mod tests {
             ("/mo", "model"),
             ("/res", "resume"),
             ("/ar", "archive"),
-            ("/pet", "pets"),
             ("/bt", "btw"),
             ("/si", "side"),
         ] {
@@ -9480,7 +9455,6 @@ mod tests {
                 "Ask Codex to do anything".to_string(),
                 /*disable_paste_burst*/ false,
             );
-            composer.set_pets_command_enabled(/*enabled*/ true);
             type_chars_humanlike(&mut composer, &input.chars().collect::<Vec<_>>());
 
             match &composer.popups.active {
@@ -9535,13 +9509,13 @@ mod tests {
     #[test]
     fn dynamic_slash_command_becomes_editable_and_is_not_exported() {
         let (mut composer, _rx) = new_test_composer();
-        composer.set_voice_command_enabled(/*enabled*/ true);
-        type_chars_humanlike(&mut composer, &['/', 'v', 'o', 'i', 'c', 'e', ' ']);
+        composer.set_collaboration_modes_enabled(/*enabled*/ true);
+        type_chars_humanlike(&mut composer, &['/', 'p', 'l', 'a', 'n', ' ']);
         assert_eq!(composer.draft.textarea.text_elements().len(), 1);
 
-        composer.set_voice_command_enabled(/*enabled*/ false);
+        composer.set_collaboration_modes_enabled(/*enabled*/ false);
 
-        assert_eq!(composer.current_text(), "/voice ");
+        assert_eq!(composer.current_text(), "/plan ");
         assert!(composer.draft.textarea.text_elements().is_empty());
         assert!(composer.text_elements().is_empty());
     }

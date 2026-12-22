@@ -7,7 +7,6 @@ use std::sync::Arc;
 use std::sync::Mutex;
 use std::sync::PoisonError;
 use std::sync::atomic::AtomicBool;
-use std::sync::atomic::Ordering;
 
 use crate::app_command::AppCommand;
 use crate::app_command::UserVerificationResponse;
@@ -37,12 +36,10 @@ enum ViewRouting {
 #[derive(Clone, Debug)]
 pub(crate) struct AppEventSender {
     channel: Arc<Mutex<UnboundedSender<AppEvent>>>,
-    pub(crate) system_sleep: crate::system_sleep::SystemSleepSender,
     pub(crate) pasted_images: Arc<crate::clipboard_paste::PastedImages>,
     pub(crate) background_resumes: Arc<crate::app_server_session::ResumeLocks<bool>>,
     pub(crate) supports_model_provider_selector: bool,
     pub(crate) ambiguous_width: crate::width::AmbiguousWidth,
-    pub(crate) voice_only: Arc<AtomicBool>,
     /// A hint for task tools created before Cloud discovery. The app still authorizes each read.
     pub(crate) cloud_task_routing: Arc<AtomicBool>,
     pub(crate) backend_id: Option<crate::backend_id::BackendId>,
@@ -51,33 +48,10 @@ pub(crate) struct AppEventSender {
     view: ThreadViewId,
 }
 
-impl AppEvent {
-    pub(crate) fn is_allowed_from_parked_voice(&self) -> bool {
-        matches!(
-            self,
-            AppEvent::CodexOp(
-                AppCommand::RealtimeConversationStart { .. }
-                    | AppCommand::RealtimeConversationStop { .. }
-                    | AppCommand::RealtimeConversationSpeech { .. }
-            ) | AppEvent::RealtimeWebrtcOfferCreated { .. }
-                | AppEvent::RealtimeWebrtcConnected { .. }
-                | AppEvent::StopRealtimeConversation { .. }
-                | AppEvent::RealtimeSessionLockStopped { .. }
-                | AppEvent::RealtimeSleepStopTimeout { .. }
-                | AppEvent::RealtimeConversationStateChanged
-                | AppEvent::BackgroundVoiceError { .. }
-                | AppEvent::SyncThreadGitBranch { .. }
-                | AppEvent::RefreshRateLimits { .. }
-        )
-    }
-}
-
 impl AppEventSender {
     pub(crate) fn new(app_event_tx: UnboundedSender<AppEvent>) -> Self {
         Self {
-            system_sleep: crate::system_sleep::SystemSleepSender::new(app_event_tx.clone()),
             channel: Arc::new(Mutex::new(app_event_tx)),
-            voice_only: Arc::default(),
             cloud_task_routing: Arc::default(),
             pasted_images: Arc::default(),
             background_resumes: Arc::default(),
@@ -178,9 +152,7 @@ impl AppEventSender {
     pub(crate) fn new_scope(&self, app_event_tx: UnboundedSender<AppEvent>) -> Self {
         Self {
             channel: Arc::new(Mutex::new(app_event_tx)),
-            voice_only: Arc::default(),
             cloud_task_routing: self.cloud_task_routing.clone(),
-            system_sleep: self.system_sleep.clone(),
             pasted_images: self.pasted_images.clone(),
             background_resumes: Arc::clone(&self.background_resumes),
             supports_model_provider_selector: self.supports_model_provider_selector,
@@ -217,26 +189,6 @@ impl AppEventSender {
     /// Send an event to the app event channel. If it fails, we swallow the
     /// error and log it.
     pub(crate) fn send(&self, event: AppEvent) {
-        // A parked voice owner keeps processing its session, but its UI and queued
-        // typed work must not act on the visible session. Thread-scoped metadata still applies.
-        if self.voice_only.load(Ordering::Relaxed)
-            && !event.is_allowed_from_parked_voice()
-            && !(self.view.parked_key().is_some()
-                && matches!(
-                    event,
-                    AppEvent::InsertHistoryCell(_)
-                        | AppEvent::StartCommitAnimation
-                        | AppEvent::StopCommitAnimation
-                        | AppEvent::CommitRealtimeTranscriptHistory
-                        | AppEvent::CompleteBackgroundCommand(_)
-                        | AppEvent::ConsolidateAgentMessage { .. }
-                        | AppEvent::ConsolidateProposedPlan(_)
-                        | AppEvent::DiscardCloudFragment { .. }
-                        | AppEvent::CorrectFlushedAgentMessage { .. }
-                ))
-        {
-            return;
-        }
         if self.try_send_scoped(event).is_none() {
             tracing::error!("failed to send event: channel closed");
         }

@@ -319,26 +319,21 @@ if [[ "${RUNNER_OS:-}" == "Windows" ]]; then
     fi
   done
 
-  if [[ -n "${VOICE_WINDOWS_BAZEL_REPOSITORY:-}" ]]; then
-    # Reuse the verified native audio inputs for local CI's voice targets.
+  if [[ -n "${CODEX_BAZEL_WINDOWS_SYSTEM_ROOT:-}" ]]; then
     # These fixed values must be visible during Starlark analysis as well
     # as action execution; inherited --action_env values are insufficient.
-    : "${VOICE_WINDOWS_SYSTEM_ROOT:?Windows SystemRoot is required}"
-    : "${VOICE_WINDOWS_HOST_ARCH:?Windows host architecture is required}"
+    : "${CODEX_BAZEL_WINDOWS_HOST_ARCH:?Windows host architecture is required}"
     # GNU-host lint jobs still need the LLVM linker for their build tools.
     if [[ $windows_msvc_host_platform -eq 1 ]]; then
       post_config_bazel_args+=("--config=ci-windows-msvc")
     fi
     post_config_bazel_args+=(
       "--workspace_status_command=./scripts/workspace-status.cmd"
-      "--extra_toolchains=//third_party/voice:windows_pkg_config_toolchain,//third_party/voice:windows_cmake_toolchain"
       "--repo_env=BAZEL_MSVC_RUNTIME_VISUAL_STUDIO_EULA=1"
-      "--inject_repository=voice_windows_tools=${VOICE_WINDOWS_BAZEL_REPOSITORY}"
-      "--//third_party/voice:windows_installed_tools=@voice_windows_tools//:tools"
-      "--action_env=SystemRoot=${VOICE_WINDOWS_SYSTEM_ROOT}"
-      "--host_action_env=SystemRoot=${VOICE_WINDOWS_SYSTEM_ROOT}"
-      "--action_env=PROCESSOR_ARCHITECTURE=${VOICE_WINDOWS_HOST_ARCH}"
-      "--host_action_env=PROCESSOR_ARCHITECTURE=${VOICE_WINDOWS_HOST_ARCH}"
+      "--action_env=SystemRoot=${CODEX_BAZEL_WINDOWS_SYSTEM_ROOT}"
+      "--host_action_env=SystemRoot=${CODEX_BAZEL_WINDOWS_SYSTEM_ROOT}"
+      "--action_env=PROCESSOR_ARCHITECTURE=${CODEX_BAZEL_WINDOWS_HOST_ARCH}"
+      "--host_action_env=PROCESSOR_ARCHITECTURE=${CODEX_BAZEL_WINDOWS_HOST_ARCH}"
     )
   fi
 

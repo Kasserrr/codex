@@ -270,9 +270,6 @@ impl ChatWidget {
         cmd: SlashCommand,
         source: SlashCommandDispatchSource,
     ) {
-        if cmd == SlashCommand::Pets && !self.pets_enabled() {
-            return;
-        }
         if !self.ensure_slash_command_allowed_in_side_conversation(cmd) {
             return;
         }
@@ -414,16 +411,6 @@ impl ChatWidget {
             SlashCommand::Worktree => {
                 self.show_managed_worktree_picker();
             }
-            SlashCommand::App => {
-                let Some(thread_id) = self.thread_id else {
-                    self.add_error_message(
-                        "Session is still starting; try /app again in a moment.".to_string(),
-                    );
-                    return;
-                };
-                self.app_event_tx
-                    .send(AppEvent::OpenDesktopThread { thread_id });
-            }
             SlashCommand::Init => {
                 const INIT_PROMPT: &str = include_str!("../../assets/prompt_for_init_command.md");
                 self.submit_user_message(INIT_PROMPT.to_string().into());
@@ -500,21 +487,9 @@ impl ChatWidget {
                     );
                 }
             }
-            SlashCommand::Voice => {
-                self.app_event_tx.send(AppEvent::VoiceControl {
-                    thread_id: self.thread_id(),
-                    control: crate::app_event::VoiceControl::Toggle,
-                });
-            }
             SlashCommand::Side | SlashCommand::Btw => {
                 self.request_empty_side_conversation(cmd);
             }
-            SlashCommand::Dot => self
-                .app_event_tx
-                .send(AppEvent::Dot(crate::dot::Event::Open(
-                    /*target*/ None,
-                    crate::dot::OpenOrigin::Conversation,
-                ))),
             SlashCommand::Agents => {
                 self.app_event_tx.send(AppEvent::OpenAgentsOverview);
             }
@@ -678,9 +653,6 @@ impl ChatWidget {
             SlashCommand::Theme => {
                 self.open_theme_picker();
             }
-            SlashCommand::Pets => {
-                self.open_pets_picker();
-            }
             SlashCommand::Ps => {
                 self.add_ps_output();
             }
@@ -768,9 +740,6 @@ impl ChatWidget {
         args: String,
         text_elements: Vec<TextElement>,
     ) {
-        if cmd == SlashCommand::Pets && !self.pets_enabled() {
-            return;
-        }
         if !self.ensure_slash_command_allowed_in_side_conversation(cmd) {
             return;
         }
@@ -954,18 +923,6 @@ impl ChatWidget {
                     }
                 }
             }
-            SlashCommand::Voice => match trimmed.to_ascii_lowercase().as_str() {
-                "settings" => self.app_event_tx.send(AppEvent::OpenRealtimeSettings),
-                "mute" => self.app_event_tx.send(AppEvent::VoiceControl {
-                    thread_id: self.thread_id(),
-                    control: crate::app_event::VoiceControl::Mute,
-                }),
-                "stop" => self.app_event_tx.send(AppEvent::VoiceControl {
-                    thread_id: self.thread_id(),
-                    control: crate::app_event::VoiceControl::Stop,
-                }),
-                _ => self.add_error_message("Usage: /voice [settings|mute|stop]".to_string()),
-            },
             SlashCommand::Ide => {
                 self.handle_ide_command_args(trimmed);
             }
@@ -1258,17 +1215,6 @@ impl ChatWidget {
                     self.app_event_tx.send(AppEvent::ResumeQueuedInput(hold));
                 }
             }
-            SlashCommand::Pets
-                if matches!(
-                    args.trim().to_ascii_lowercase().as_str(),
-                    "disable" | "disabled" | "hide" | "hidden" | "off" | "none"
-                ) =>
-            {
-                self.app_event_tx.send(AppEvent::PetDisabled);
-            }
-            SlashCommand::Pets if !trimmed.is_empty() => {
-                self.select_pet_by_id(args);
-            }
             _ => self.dispatch_command_from_source(cmd, source),
         }
         if source == SlashCommandDispatchSource::Live && cmd != SlashCommand::Goal {
@@ -1416,11 +1362,8 @@ impl ChatWidget {
             token_activity_command_enabled: self.usage_command_available(),
             goal_command_enabled: self.config.features.enabled(Feature::Goals),
             persistent_command_description: self.persistent_command_description(),
-            pets_command_enabled: self.pets_enabled(),
-            dots_enabled: self.config.features.enabled(Feature::TuiDots),
             service_tier_commands_enabled: !self.current_model_service_tier_commands().is_empty(),
             daybreak_command_description: self.daybreak_command_description(),
-            voice_command_enabled: self.realtime_conversation_available_for_thread,
             worktrees_enabled: self.local_worktree_operations,
             allow_elevate_sandbox,
             side_conversation_active: self.active_side_conversation,
@@ -1471,9 +1414,7 @@ impl ChatWidget {
             | SlashCommand::Vim
             | SlashCommand::Daybreak
             | SlashCommand::Diff
-            | SlashCommand::App
             | SlashCommand::Rename
-            | SlashCommand::Voice
             | SlashCommand::Recap
             | SlashCommand::TestApproval => QueueDrain::Continue,
             SlashCommand::Cd => match self.thread_id {
@@ -1511,7 +1452,6 @@ impl ChatWidget {
             | SlashCommand::Side
             | SlashCommand::Btw
             | SlashCommand::Keymap
-            | SlashCommand::Dot
             | SlashCommand::Agents
             | SlashCommand::MultiAgents
             | SlashCommand::Permissions
@@ -1530,8 +1470,7 @@ impl ChatWidget {
             | SlashCommand::Statusline
             | SlashCommand::Config
             | SlashCommand::Theme
-            | SlashCommand::Tui
-            | SlashCommand::Pets => QueueDrain::Stop,
+            | SlashCommand::Tui => QueueDrain::Stop,
         }
     }
 

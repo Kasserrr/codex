@@ -1,7 +1,5 @@
 exports_files([
-    "opusic_sys_install_headers.patch",
     "protobuf_windows_arm64_seh.patch",
-    "opusic-sys_presume_neon.patch",
     "llvm_mingw_import_warnings.patch",
     "llvm_musl_download_mirror.patch",
     "rules_rust_declared_msvc_linker.patch",
@@ -27,7 +25,6 @@ exports_files([
     "tonic-zstd-level1.patch",
     "v8_array_sort_elements_kind.patch",
     "v8_source_portability.patch",
-    "webrtc-sys_hermetic_darwin_sysroot.patch",
     "windows-link.patch",
     "windows-support-remote-case-aliases.patch",
     "windows-support-native-tools.patch",

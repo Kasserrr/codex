@@ -28,14 +28,10 @@ where
     I: Iterator<Item = TuiEvent> + Send + 'static,
 {
     let (tx, rx) = unbounded_channel();
-    let mut blossom = crate::empty_state_animation::EmptyStateAnimation::default();
-    blossom.start_fresh();
     let header = startup_session_header(/*cwd*/ None);
     StartupDraftPump {
         command_center: None,
         header,
-        blossom: std::cell::RefCell::new(blossom),
-        motion: crate::motion::MotionMode::Animated,
         max_conversation_width: None,
         bottom_pane: startup_draft_bottom_pane(
             AppEventSender::new(tx),
@@ -373,7 +369,6 @@ async fn startup_draft_clears_loading_status_when_starting_fresh() {
         let mut pump = startup_test_pump(std::iter::empty());
         pump.initial_screen = initial_screen;
         pump.session_action = session_action;
-        pump.blossom.borrow_mut().dismiss();
         if initial_screen == StartupDraftInitialScreen::Composer {
             pump.bottom_pane.insert_str("draft while loading");
         }
@@ -388,7 +383,6 @@ async fn startup_draft_clears_loading_status_when_starting_fresh() {
 
         pump.update_session_selection(&mut tui, &SessionSelection::StartFresh)
             .expect("clear the loading status after a fresh-session selection");
-        assert!(pump.blossom.borrow().is_eligible());
         if initial_screen == StartupDraftInitialScreen::SessionPicker {
             assert!(tui.terminal.viewport_area.is_empty());
             pump.show(&mut tui)
@@ -432,7 +426,6 @@ async fn first_startup_frame_caps_the_draft_without_resizing_the_viewport() -> a
                 StartupDraftInitialScreen::Composer,
                 StartupDraftSessionAction::New,
             );
-            pump.motion = crate::motion::MotionMode::Reduced;
             pump.max_conversation_width = Some(80);
             for (text, line) in [("", "Ask Codex"), (&draft, "› draft")] {
                 pump.bottom_pane.insert_str(text);

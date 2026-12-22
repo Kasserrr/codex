@@ -627,11 +627,6 @@ impl App {
                 self.thread_views.detach();
                 self.recap.reset_for_new_thread(Instant::now());
                 self.recap.seed_from_turns(&retained_turns, Instant::now());
-                self.threads.retain_realtime_replay_state(
-                    &mut self.thread_views.current_mut().chat_widget,
-                    /*preserve_display*/ false,
-                );
-                self.threads.forget_realtime_replay_thread(thread_id);
                 if let Some(pane) = self.threads.sidebars.get_mut(&Some(thread_id)) {
                     pane.clear_files();
                 }
@@ -826,14 +821,6 @@ impl App {
                         .apply_reserve_fallback_to_pending_turn(&mut op);
                 }
                 let is_user_turn = matches!(&op, AppCommand::UserTurn { .. });
-                let is_realtime_stop = matches!(&op, AppCommand::RealtimeConversationStop { .. });
-                let voice_thread = op.realtime_thread_id();
-                let realtime_speech_delivery_id = match &op {
-                    AppCommand::RealtimeConversationSpeech { delivery_id, .. } => {
-                        Some(*delivery_id)
-                    }
-                    _ => None,
-                };
                 if is_user_turn {
                     let screen_size = tui.prepare_draw_size()?;
                     self.handle_draw_pre_render(tui, screen_size)?;
@@ -844,7 +831,7 @@ impl App {
                     self.chat_widget.pre_draw_tick();
                     self.render_chat_widget_frame(tui, screen_size)?;
                 }
-                self.submission_widget(voice_thread).prepare_local_op_submission(&op);
+                self.chat_widget.prepare_local_op_submission(&op);
                 let result = if is_user_turn
                     && let Some(thread_id) = self.active_thread_id()
                     && let AppServerRequestHandle::Cloud(handle) = app_server.request_handle()
@@ -876,21 +863,10 @@ impl App {
                     Box::pin(self.submit_active_thread_op(app_server, op)).await
                 };
                 if let Err(err) = result {
-                    let chat_widget = self.submission_widget(voice_thread);
-                    if let Some(delivery_id) = realtime_speech_delivery_id {
-                        chat_widget.restore_undelivered_realtime_speech(delivery_id);
-                    }
-                    if is_realtime_stop && chat_widget.thread_id() == voice_thread {
-                        chat_widget.record_realtime_failure(
-                            crate::chatwidget::RealtimeFailureCause::AppServerRequest,
-                        );
-                    }
-                    if (voice_thread.is_none() || app_server.backend_id() == self.selected_backend_id())
-                        && self.recover_transport_error(&err)
-                    {
+                    if self.recover_transport_error(&err) {
                         return Ok(AppRunControl::Continue);
                     }
-                    let chat_widget = self.submission_widget(voice_thread);
+                    let chat_widget = &mut self.thread_views.current_mut().chat_widget;
                     let unsupported_permissions = err
                         .downcast_ref::<UnsupportedLegacyPermissionProfile>()
                         .is_some();
@@ -906,20 +882,7 @@ impl App {
                         ) || unsupported_permissions)
                         && chat_widget
                             .handle_turn_start_rejection(format!("Failed to start turn: {err:#}"));
-                    if voice_thread.is_some() {
-                        let message = format!("Voice conversation failed: {err:#}");
-                        if is_realtime_stop {
-                            if chat_widget.thread_id() == voice_thread {
-                                chat_widget.on_realtime_stop_request_error(message);
-                            }
-                        } else {
-                            chat_widget.on_realtime_error(
-                                message,
-                                crate::chatwidget::RealtimeFailureCause::AppServerRequest,
-                            );
-                        }
-                        tracing::error!(error = ?err, "realtime conversation request failed");
-                    } else if handled {
+                    if handled {
                         tracing::error!(error = ?err, "failed to start turn through app server");
                     } else {
                         return Err(err);
@@ -982,18 +945,6 @@ impl App {
             }
             AppEvent::SidebarDiffLoaded { request, text } => {
                 self.finish_sidebar_diff(tui, app_server.backend_id(), request, text).await;
-            }
-            AppEvent::PetDisabled => {
-                self.handle_pet_disabled(tui).await;
-            }
-            AppEvent::PetSelectionLoaded {
-                request_id,
-                pet_id,
-                result,
-            } => {
-                return self
-                    .handle_pet_selection_loaded(tui, request_id, pet_id, result)
-                    .await;
             }
             AppEvent::McpLoginStarted { request_id, result } => {
                 if let Some(pending) = self
@@ -1337,77 +1288,6 @@ impl App {
                         .await;
                 }
             }
-            AppEvent::VoiceControl { thread_id, control } => {
-                if thread_id == self.chat_widget.thread_id() || self.voice_owner_thread_id().is_some() {
-                    crate::boxed_future!(self.control_voice(control)).await;
-                }
-            }
-            AppEvent::RealtimeCallCreated { thread_id, attempt_id, result } => {
-                if let Some(owner) = self.voice_widget_for_thread(thread_id)
-                    && owner.is_starting_realtime_attempt(thread_id, attempt_id)
-                {
-                    let result = match result {
-                        Ok(call)
-                            if app_server.thread_params_mode() == crate::ThreadParamsMode::Cloud =>
-                        {
-                            // ICE must start before Cloud can join the existing media call.
-                            owner.accept_realtime_call(
-                                call.answer_sdp,
-                                /*bootstrap*/ None,
-                            );
-                            let registration = owner.begin_cloud_realtime_attachment();
-                            let mut server = app_server.request_view();
-                            self.dispatch_cloud_voice_request(async move {
-                                let start = server.thread_realtime_start(
-                                    thread_id, call.call_id, call.voice_session_id,
-                                    /*is_live_ga*/ false,
-                                );
-                                let result = futures::future::Abortable::new(start, registration)
-                                    .await
-                                    .ok()?;
-                                Some(AppEvent::CloudRealtimeAttached { thread_id, attempt_id, result })
-                            })
-                            .await;
-                            Ok(())
-                        }
-                        Ok(call) => {
-                            let is_live_ga = call.live_call.is_some();
-                            owner.accept_realtime_call(
-                                call.answer_sdp,
-                                call.live_call.map(|live_call| live_call.bootstrap),
-                            );
-                            app_server
-                                .thread_realtime_start(
-                                    thread_id, call.call_id, call.voice_session_id,
-                                    is_live_ga,
-                                )
-                                .await
-                        }
-                        Err(error) => Err(error),
-                    };
-                    self.threads.overview.voice_stop.take_if(|id| *id == thread_id);
-                    self.handle_realtime_start_result(thread_id, result);
-                }
-            }
-            AppEvent::StopRealtimeConversation { thread_id } => {
-                match tokio::time::timeout(
-                    SHUTDOWN_FIRST_EXIT_TIMEOUT,
-                    app_server.thread_realtime_stop(thread_id),
-                )
-                .await
-                {
-                    Ok(Ok(())) => {}
-                    Ok(Err(error)) => tracing::warn!(
-                        %thread_id,
-                        %error,
-                        "failed to stop voice conversation after switching threads"
-                    ),
-                    Err(_) => tracing::warn!(
-                        %thread_id,
-                        "timed out stopping voice conversation after switching threads"
-                    ),
-                }
-            }
             AppEvent::ModelsLoaded { request_id, result }
             | AppEvent::ApiKeyCompatModelsLoaded { request_id, result } => {
                 let result = match app_server.request_handle() {
@@ -1689,17 +1569,6 @@ impl App {
             AppEvent::SaveQuickDial { slot, dial } => {
                 self.request_follow_transcript();
                 self.save_quick_dial(slot, dial).await;
-            }
-            AppEvent::OpenRealtimeSettings => {
-                if crate::boxed_future!(self.ensure_voice_account()).await {
-                    self.chat_widget.open_realtime_settings();
-                }
-            }
-            AppEvent::PersistRealtimeDevice { kind, name } => {
-                self.persist_realtime_device(kind, name).await;
-            }
-            AppEvent::PersistRealtimeInputChannel { channel } => {
-                self.persist_realtime_input_channel(channel).await;
             }
             AppEvent::PersistServiceTierSelection { service_tier } => {
                 self.refresh_status_line();
@@ -2405,36 +2274,6 @@ impl App {
             AppEvent::KeymapCleared { context, action } => {
                 self.apply_keymap_clear(context, action).await;
                 self.merge_startup_warnings(tui, &history_cell::StartupWarningsCell::default());
-            }
-            AppEvent::YearRecap(action) => {
-                if !crate::uses_remote_workspace_or_environment(
-                    &self.app_server_target,
-                    &self.environment_manager,
-                ) && self.overlay.is_none()
-                    && !self.has_queued_startup_protected_request()
-                    && !self.chat_widget.has_pending_protected_request()
-                {
-                    // The player owns keyboard input, including voice mute and stop shortcuts.
-                    let voice_active = self.voice_owner_thread_id().is_some();
-                    if matches!(action, crate::chatwidget::year_recap::Action::Watch | crate::chatwidget::year_recap::Action::Replay)
-                        && (voice_active || self.running_side_thread_id().await.is_some())
-                    {
-                        self.chat_widget.retire_year_recap();
-                        let message = if voice_active {
-                            "Stop voice mode before watching your recap from /usage."
-                        } else {
-                            "A side chat is running. Try again from /usage when it finishes."
-                        };
-                        self.chat_widget.add_info_message(
-                            message.into(),
-                            /*hint*/ None,
-                        );
-                    } else {
-                        Box::pin(self.chat_widget.year_recap_action(tui, action, app_server.request_handle())).await;
-                    }
-                } else {
-                    self.chat_widget.retire_year_recap();
-                }
             }
             _ => unreachable!("synchronous events are handled by dispatch_event"),
         }

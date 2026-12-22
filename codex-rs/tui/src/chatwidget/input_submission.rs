@@ -654,7 +654,6 @@ impl ChatWidget {
             self.bottom_pane.clear_pending_questions();
         }
         self.dismiss_backend_banner_for_new_turn();
-        self.note_realtime_typed_input(&submitted_message.text);
         if render_in_history {
             // Pin the submitted selection, including a staged Cloud effort, before TurnStarted.
             self.turn_lifecycle.persistent_turn =

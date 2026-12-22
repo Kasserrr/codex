@@ -25,7 +25,7 @@ async fn usage_menu_opens_analytics() {
     chat.handle_key_event(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE));
     assert_matches!(rx.try_recv(), Ok(AppEvent::OpenAnalytics { view: None }));
     chat.has_local_app_server = false;
-    let menu = chat.usage_menu_params(chrono::Local::now().date_naive());
+    let menu = chat.usage_menu_params();
     assert!(menu.items[0].is_disabled);
     insta::assert_snapshot!(menu.items[0].description.as_deref().unwrap(), @"Requires a local app server");
 }

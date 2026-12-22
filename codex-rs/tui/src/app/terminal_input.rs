@@ -28,7 +28,6 @@ pub(super) enum InputTarget {
     Exit,
     Workspace(KeyEvent),
     Document(TuiEvent),
-    SharedKey(KeyEvent),
     Conversation {
         input: PreparedInput,
         frame: InputFrame,
@@ -49,12 +48,9 @@ pub(super) enum PassivePress {
 
 pub(super) enum InputAction {
     Handled,
-    ToggleVoice(KeyEvent),
-    Mute,
     Key {
         key: KeyEvent,
         overview_was_open: bool,
-        dot_draft: Option<String>,
     },
 }
 
@@ -96,19 +92,10 @@ impl App {
                 Box::pin(self.handle_document_input(tui, app_server, &event)).await;
                 return Ok(AppRunControl::Continue);
             }
-            InputTarget::SharedKey(key) => {
-                self.handle_shared_app_keymap_action(tui, app_server, key)
-                    .await;
-                return Ok(AppRunControl::Continue);
-            }
             InputTarget::Conversation { input, frame } => (input, frame),
         };
 
         if let TuiEvent::Key(mut key_event) = input.event {
-            if self.cancel_dot_open(tui, app_server, &key_event).await {
-                tui.frame_requester().schedule_frame();
-                return Ok(AppRunControl::Continue);
-            }
             let escape = KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE);
             if self.should_recover_vim_insert_escape(tui, key_event)
                 && !(tui.is_owned_screen()
@@ -174,15 +161,9 @@ impl App {
 
         match self.dispatch_tui_event(tui, app_server, input, frame)? {
             InputAction::Handled => {}
-            InputAction::ToggleVoice(key) => self.toggle_voice_from_key(tui, key).await,
-            InputAction::Mute => {
-                self.control_voice(crate::app_event::VoiceControl::Mute)
-                    .await
-            }
             InputAction::Key {
                 key,
                 overview_was_open,
-                dot_draft,
             } => {
                 self.handle_key_event(tui, app_server, key).await;
                 self.sync_shortcut_guide_keyboard_mode(tui);
@@ -193,9 +174,6 @@ impl App {
                         .is_none()
                 {
                     self.cancel_cloud_inventory_refresh(app_server).await;
-                }
-                if let Some(previous) = dot_draft {
-                    self.dot_draft_edited(&previous, tui);
                 }
             }
         }

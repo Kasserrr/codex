@@ -63,7 +63,6 @@ pub(crate) struct StartupScreen {
     pub(crate) use_alt_screen: bool,
     pub(crate) transcript_mode: crate::transcript_mode::TranscriptMode,
     pub(crate) status_line_enabled: bool,
-    pub(crate) welcome_motion: crate::motion::MotionMode,
     pub(crate) keymap: RuntimeKeymap,
     pub(crate) disable_paste_burst: bool,
     pub(crate) max_conversation_width: Option<u16>,
@@ -111,8 +110,6 @@ pub(crate) struct StartupDraft {
 pub(crate) struct StartupDraftPump {
     pub(crate) command_center: Option<DraftCommandCenter>,
     header: Box<dyn HistoryCell>,
-    pub(crate) blossom: std::cell::RefCell<crate::empty_state_animation::EmptyStateAnimation>,
-    motion: crate::motion::MotionMode,
     max_conversation_width: Option<u16>,
     bottom_pane: BottomPane,
     events: Pin<Box<dyn Stream<Item = TuiEvent> + Send>>,
@@ -148,7 +145,6 @@ impl StartupDraft {
         tui.probed_kitty_graphics = initialized_terminal.probed_kitty_graphics;
         tui.set_alt_screen_enabled(screen.use_alt_screen);
         let mut pump = StartupDraftPump::new(&tui, initial_screen, session_action);
-        pump.motion = screen.welcome_motion;
         pump.max_conversation_width = screen.max_conversation_width;
         pump.bottom_pane
             .set_status_line_enabled(screen.status_line_enabled);
@@ -208,19 +204,10 @@ impl StartupDraftPump {
         session_action: StartupDraftSessionAction,
     ) -> Self {
         let (app_event_tx, app_event_rx) = unbounded_channel();
-        let mut blossom = crate::empty_state_animation::EmptyStateAnimation::default();
-        if matches!(
-            session_action,
-            StartupDraftSessionAction::New | StartupDraftSessionAction::NewWhileRunning
-        ) {
-            blossom.start_fresh();
-        }
         let header = startup_session_header(/*cwd*/ None);
         Self {
             command_center: None,
             header,
-            blossom: std::cell::RefCell::new(blossom),
-            motion: crate::system_motion::mode(),
             max_conversation_width: None,
             bottom_pane: startup_draft_bottom_pane(
                 AppEventSender::new(app_event_tx)
@@ -303,10 +290,7 @@ impl StartupDraftPump {
             tracing::warn!(%error, "failed to finish input for the new conversation composer");
         }
         if opened_new_session {
-            chat_widget
-                .empty_state_animation
-                .borrow_mut()
-                .continue_from(&mut self.blossom.borrow_mut());
+            chat_widget.first_screen_eligible.set(true);
         }
         chat_widget.restore_startup_draft(self.take_draft());
         tui.frame_requester().schedule_frame();
@@ -347,9 +331,6 @@ impl StartupDraftPump {
             center.set_starting_directory(cwd);
         }
         self.max_conversation_width = local_settings.tui.max_conversation_width;
-        self.motion = crate::motion::MotionMode::from_animations_enabled(
-            local_settings.tui.animations && local_settings.tui.effects.welcome,
-        );
         self.header = startup_session_header(Some(cwd));
         self.bottom_pane.set_status_line_enabled(
             local_settings
@@ -412,11 +393,6 @@ impl StartupDraftPump {
         }
         self.resolved_selection = Some(session_selection.clone());
         self.session_action = session_action;
-        if matches!(session_selection, SessionSelection::StartFresh)
-            && !self.blossom.borrow().is_eligible()
-        {
-            self.blossom.borrow_mut().start_fresh();
-        }
         if self.initial_screen == StartupDraftInitialScreen::Composer {
             self.draw(tui, tui.terminal.last_known_screen_size)?;
         }
@@ -603,9 +579,6 @@ impl StartupDraftPump {
                 frame.set_cursor_position((x, y));
             }
         })?;
-        if let Some(delay) = owned_layout.next_frame.get() {
-            tui.frame_requester().schedule_frame_in(delay);
-        }
         Ok(())
     }
 }

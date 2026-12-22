@@ -90,10 +90,6 @@ impl ChatWidget {
         if !self.app_event_tx.view_focused()
             || self.statusline_disconnected
             || self.read_only_history
-            || self
-                .app_event_tx
-                .voice_only
-                .load(std::sync::atomic::Ordering::Relaxed)
             || !self.custom_statusline_enabled()
         {
             return None;

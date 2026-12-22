@@ -9,8 +9,6 @@
 
 use super::cloud_open::preview_reader;
 use super::side_focus::SidebarTarget;
-#[path = "dots/panel.rs"]
-mod dot_panel;
 use super::sidebar::PaneFocus;
 use super::sidebar_document::DocumentRenderOptions;
 use super::thread_views::ThreadView;
@@ -20,7 +18,7 @@ use crate::app_server_session::fs::AppServerFileSystem;
 use crate::bottom_pane::CommandPopupPlacement;
 use crate::bottom_pane::ComposerRenderOptions;
 use crate::custom_terminal::Frame;
-use crate::empty_state_animation::ComposerState;
+use crate::empty_state::ComposerState;
 use crate::footer_hint::HintFocus;
 #[cfg(test)]
 use crate::history_cell::HistoryRenderMode;
@@ -120,7 +118,7 @@ pub(super) struct PaintedConversation {
     welcome_tick: Option<Duration>,
     needs_redraw: bool,
     /// Delays requested by copy feedback, the empty-state animation, and the transcript.
-    delayed_frames: [Option<Duration>; 3],
+    delayed_frames: [Option<Duration>; 2],
 }
 
 impl PreparedConversation {
@@ -267,7 +265,6 @@ impl App {
         let can_copy = tui.is_owned_screen()
             && self.overlay.is_none()
             && !self.transcript_view.has_active_interaction();
-        let can_copy = can_copy || self.dot_composer_focused();
         if can_copy
             && let Some((char_count, result)) = self
                 .chat_widget
@@ -330,20 +327,7 @@ impl App {
         tui: &mut tui::Tui,
         screen_size: Size,
     ) -> Result<Rect> {
-        self.render_owned_frame(tui, screen_size, /*preserve_pet*/ true)
-    }
-
-    pub(super) fn render_owned_frame(
-        &mut self,
-        tui: &mut tui::Tui,
-        screen_size: Size,
-        preserve_pet: bool,
-    ) -> Result<Rect> {
         self.transcript_view.image_protocol = self.prepare_frame_images(tui);
-        if self.chat_widget.dot_room.is_some() {
-            // Dot pixels come from the TUI even with a remote executor.
-            self.transcript_view.image_protocol = self.preview_image_protocol(tui);
-        }
         let frames = tui.frame_requester();
         if self.conversation_frame.command_center.is_some()
             || self.conversation_frame.sidebar.is_some()
@@ -509,8 +493,6 @@ impl App {
             hud.viewport = caller_inset;
         }
         prepared.floating_shortcuts = hud.is_some();
-        let virtual_pet =
-            preserve_pet && tui.terminal.virtual_image_base.is_some() && hud.is_none();
         let mut painted = PaintedConversation::default();
         self.chat_widget.begin_steer_hint_draw();
         tui.draw_with_shortcut_hud(screen_size.height, hud, |frame| {
@@ -570,10 +552,7 @@ impl App {
                         focused.image_protocol,
                         focused.cell_size,
                     );
-                    if let Some(peer) = self
-                        .thread_views
-                        .get_including_voice_mut(key, &mut self.background_voice)
-                    {
+                    if let Some(peer) = self.thread_views.get_mut(key) {
                         let view = &mut peer.transcript_view;
                         (
                             view.bidi_layout,
@@ -892,17 +871,6 @@ impl App {
                 }
             }
             self.paint_centered_dialog(frame);
-            if virtual_pet
-                && let Some(pet) = self
-                    .chat_widget
-                    .ambient_pet_request(prepared.area, painted.bottom_area.bottom())
-            {
-                // The image pass replaces these cells. Keep the text pass (including
-                // clear-to-end-of-line) from erasing the currently visible frame.
-                for pos in pet.area().intersection(frame.area()).positions() {
-                    frame.buffer[pos].set_diff_option(ratatui::buffer::CellDiffOption::Skip);
-                }
-            }
         })?;
         self.chat_widget.finish_steer_hint_draw();
         // A shortcut HUD is painted after the conversation and can move over a stationary pointer.
@@ -982,9 +950,6 @@ impl App {
         frame: &mut Frame<'_>,
         prepared: &PreparedConversation,
     ) -> PaintedConversation {
-        if let Some(painted) = self.paint_dot_replies(frame, prepared) {
-            return painted;
-        }
         if self.docked_agent().is_some_and(|(_, id)| {
             self.current_displayed_thread_id() == Some(id) && self.agents().is_parent_owned(id)
         }) && self.chat_widget.no_modal_or_popup_active()
@@ -1145,29 +1110,11 @@ impl App {
         let settings = &self.local_settings.tui;
         let art = settings.animations && settings.effects.welcome && settings.effects.starfield;
         if let Some(mut first) = intro
-            && let Some((action, delay)) = first.render(
-                view.remaining_area(),
-                frame.buffer,
-                art,
-                &chat_widget.empty_state_animation.borrow(),
-            )
+            && let Some((action, delay)) = first.render(view.remaining_area(), frame.buffer, art)
         {
             welcome = Some((first, action));
             welcome_tick = delay;
         }
-        let blossom_tick = chat_widget
-            .empty_state_animation
-            .borrow_mut()
-            .render_first_screen(
-                area,
-                Rect {
-                    width: area.width,
-                    ..view.remaining_area()
-                },
-                frame.buffer,
-                composer.filter(|_| !connecting && welcome.is_none() && settings.effects.welcome),
-                MotionMode::from_animations_enabled(self.local_settings.tui.animations),
-            );
         if connecting && reader.is_none() && thread_view.transcript_cells.is_empty() && waiting {
             let (region, label) = TranscriptView::loading_label(transcript_area, "Loading…".into());
             label.render(region, frame.buffer);
@@ -1220,7 +1167,6 @@ impl App {
             needs_redraw,
             delayed_frames: [
                 feedback_tick,
-                blossom_tick,
                 (animating || loading).then_some(Duration::from_millis(50)),
             ],
         }
@@ -1342,11 +1288,7 @@ impl App {
         PaintedConversation {
             image_range: first_image..frame.image_placements.len(),
             bottom_area,
-            delayed_frames: [
-                feedback_tick,
-                None,
-                tick.then_some(Duration::from_millis(50)),
-            ],
+            delayed_frames: [feedback_tick, tick.then_some(Duration::from_millis(50))],
             ..Default::default()
         }
     }
@@ -1430,8 +1372,8 @@ impl App {
 
     pub(super) fn refresh_owned_transcript(&mut self, tui: &mut tui::Tui) -> Result<()> {
         let size = tui.prepare_draw_size()?;
-        let rendered_area = self.render_owned_transcript(tui, size)?;
-        self.draw_pet_images(tui, size, rendered_area)
+        self.render_owned_transcript(tui, size)?;
+        Ok(())
     }
 
     /// Keep modal input ownership while allowing selection, copying, and disclosure in the visible transcript.
@@ -1471,15 +1413,6 @@ impl App {
         }
         if !tui.is_owned_screen() || self.overlay.is_some() {
             return Ok(false);
-        }
-        if matches!(event, TuiEvent::FocusLost)
-            && self
-                .chat_widget
-                .empty_state_animation
-                .borrow_mut()
-                .cancel_replay()
-        {
-            tui.frame_requester().schedule_frame();
         }
         if self.transcript_view.history == TranscriptHistoryState::Idle {
             self.transcript_view.history = if self.scrollback_has_older_history {
@@ -1553,16 +1486,6 @@ impl App {
                 if handled || is_vertical_wheel {
                     return Ok(true);
                 }
-            }
-            if self.chat_widget.no_modal_or_popup_active()
-                && self
-                    .chat_widget
-                    .empty_state_animation
-                    .borrow_mut()
-                    .handle_mouse(*mouse)
-            {
-                tui.frame_requester().schedule_frame();
-                return Ok(true);
             }
             if composer_ready && self.copy_composer_selection(tui, event) {
                 return Ok(true);
@@ -1853,8 +1776,6 @@ impl App {
                         | Err(_) => {}
                     }
                 }
-            } else if let ViewAction::Dot(action) = action {
-                self.dot_message_action(tui, action);
             } else if let ViewAction::OpenLink(url) = action {
                 self.open_url_in_browser(url);
             } else if let ViewAction::OpenAgent(agent) = action
@@ -1906,10 +1827,6 @@ impl App {
         {
             return;
         }
-        if self.chat_widget.dot_room.is_some() {
-            self.request_older_dot_messages();
-            return;
-        }
         if let Some(thread_id) = self.chat_widget.thread_id()
             && app_server.has_older_history(thread_id)
             && self.request_older_history_page(app_server, thread_id)
@@ -1925,10 +1842,6 @@ impl App {
 #[cfg(test)]
 #[path = "owned_transcript_tests.rs"]
 pub(super) mod tests;
-
-#[cfg(test)]
-#[path = "empty_state_animation_tests.rs"]
-mod empty_state_animation_tests;
 
 #[cfg(test)]
 #[path = "owned_transcript_input_tests.rs"]

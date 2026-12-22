@@ -81,16 +81,6 @@ impl App {
         let Some(event) = self.route_thread_view_event(tui, app_server, event) else {
             return Box::pin(async { Ok(AppRunControl::Continue) });
         };
-        // Opening a Dot constructs a chat widget. Poll it without the larger dispatcher frame.
-        if let AppEvent::Dot(event) = event {
-            return Box::pin(async move {
-                if !self.reconnect.offline || matches!(event, crate::dot::Event::PresentHistory(..))
-                {
-                    self.handle_dot(tui, app_server, event).await?;
-                }
-                Ok(AppRunControl::Continue)
-            });
-        }
         Box::pin(async move {
             match self.dispatch_event(tui, app_server, event)? {
                 Dispatch::Done(control) => Ok(control),
@@ -205,7 +195,6 @@ impl App {
                     | AppEvent::CloudFeedbackReady(..)
                     | AppEvent::InsertRecoveredHistoryCell { .. }
                     | AppEvent::CompleteBackgroundCommand(_)
-                    | AppEvent::CommitRealtimeTranscriptHistory
                     | AppEvent::SideCreated { .. }
                     | AppEvent::SideChatRemovalFinished { .. }
                     | AppEvent::SideChatArchived { .. }
@@ -232,7 +221,6 @@ impl App {
                     | AppEvent::ConfigToggleSaved(_)
                     | AppEvent::ArchivePrimaryChecked(..)
                     | AppEvent::ArchiveFinished { .. }
-                    | AppEvent::ResetRemovedVoice(..)
                     | AppEvent::OpenAgentsOverview
                     | AppEvent::OpenAgentsOverviewFromKey(_)
                     | AppEvent::ShowMoreAgentsOverview
@@ -356,14 +344,6 @@ impl App {
             event => (event, None),
         };
         match event {
-            AppEvent::SystemSleep => {
-                if let Some(thread_id) = self.voice_owner_thread_id()
-                    && let Some(owner) = self.voice_widget_for_thread(thread_id)
-                {
-                    owner.on_system_sleep();
-                }
-                self.repaint_agents_overview();
-            }
             AppEvent::ThreadViewEvent { .. } | AppEvent::BackendCompletion { .. } => {}
             AppEvent::ThreadInterruptFailed(failure) => {
                 self.report_interrupt_failure(failure);
@@ -755,11 +735,6 @@ impl App {
                 tui.clear_pending_history_lines();
                 self.pending_thread_switch_resets -= 1;
             }
-            AppEvent::CommitRealtimeTranscriptHistory => {
-                for cell in self.chat_widget.take_realtime_transcript_history() {
-                    self.insert_history_cell(tui, cell);
-                }
-            }
             AppEvent::FollowTranscript => {
                 self.transcript_view.jump_to_latest();
                 tui.frame_requester().schedule_frame();
@@ -850,9 +825,6 @@ impl App {
                     });
                 }
             }
-            // The archive worker owns the bounded stop even if the app queue wins the race.
-            AppEvent::CodexOp(AppCommand::RealtimeConversationStop { thread_id })
-                if self.threads.overview.voice_stop == Some(thread_id) => {}
             AppEvent::ConfirmSafetyBufferedRetry {
                 thread_id,
                 turn_id,
@@ -958,25 +930,6 @@ impl App {
             }
             AppEvent::OpenUrlInBrowser { url } => {
                 self.open_url_in_browser(url);
-            }
-            AppEvent::OpenDesktopThread { thread_id } => {
-                self.open_desktop_thread(thread_id);
-            }
-            AppEvent::PetSelected { pet_id } => {
-                self.handle_pet_selected(tui, pet_id);
-            }
-            AppEvent::PetPreviewRequested { pet_id } => {
-                self.chat_widget.start_pet_picker_preview(pet_id);
-            }
-            AppEvent::PetPreviewLoaded { request_id, result } => {
-                self.handle_pet_preview_loaded(tui, request_id, result);
-            }
-            AppEvent::ConfiguredPetLoaded {
-                generation,
-                pet_id,
-                result,
-            } => {
-                self.handle_configured_pet_loaded(tui, generation, pet_id, result);
             }
             AppEvent::RefreshConnectors { force_refetch } => {
                 self.chat_widget.refresh_connectors(force_refetch);
@@ -1506,73 +1459,6 @@ impl App {
                 }
             }
             AppEvent::ScopedModelPicker { .. } | AppEvent::AstraSelectedFromModelPicker { .. } => unreachable!("picker event unwrapped"),
-            AppEvent::BackgroundVoiceError { thread_id, message } => {
-                if self.chat_widget.thread_id() == Some(thread_id) {
-                    self.chat_widget.add_error_message(message);
-                } else {
-                    self.threads.background_voice_error = Some((thread_id, message));
-                }
-            }
-            AppEvent::RealtimeConversationStateChanged => {
-                self.repaint_agents_overview();
-            }
-            AppEvent::ResetRemovedVoice(key, thread_id, revoked, ready) => {
-                self.reset_removed_voice(key, thread_id, revoked, ready);
-            }
-            AppEvent::RealtimeSleepStopTimeout { thread_id, attempt_id } => {
-                if let Some(owner) = self.voice_widget_for_thread(thread_id) {
-                    owner.on_realtime_sleep_stop_timeout(attempt_id);
-                }
-            }
-            AppEvent::RealtimeSessionLockStopped { thread_id } => {
-                if let Some(owner) = self.voice_widget_for_thread(thread_id) {
-                    owner.stop_if_session_locked();
-                }
-            }
-            AppEvent::RealtimeWebrtcOfferCreated {
-                thread_id,
-                attempt_id,
-                result,
-            } => {
-                if let Some(owner) = self.voice_widget_for_thread(thread_id) {
-                    owner.on_realtime_webrtc_offer_created(thread_id, attempt_id, result);
-                } else if let Ok(offer) = result {
-                    offer.handle.close();
-                }
-            }
-            AppEvent::CloudRealtimeAttached {
-                thread_id,
-                attempt_id,
-                result,
-            } => {
-                if let Some(owner) = self.voice_widget_for_thread(thread_id)
-                    && owner.finish_cloud_attachment(thread_id, attempt_id)
-                {
-                    self.handle_realtime_start_result(thread_id, result);
-                }
-            }
-            AppEvent::CloudRealtimeStopFailed { thread_id, attempt_id, error } => {
-                if let Some(owner) = self.voice_widget_for_thread(thread_id)
-                    && owner.stopping_realtime_attempt(thread_id) == Some(attempt_id)
-                {
-                    owner.record_realtime_failure(crate::chatwidget::RealtimeFailureCause::AppServerRequest);
-                    if !self.recover_voice_transport_error(thread_id, &error)
-                        && let Some(owner) = self.voice_widget_for_thread(thread_id)
-                    {
-                        owner.reset_realtime_conversation();
-                        owner.add_realtime_error(format!("Voice conversation failed: {error:#}"));
-                    }
-                }
-            }
-            AppEvent::RealtimeWebrtcConnected {
-                thread_id,
-                attempt_id,
-                result,
-            } => {
-                if let Some(owner) = self.voice_widget_for_thread(thread_id) {
-                    owner.on_realtime_webrtc_connected(attempt_id, result);
-                }
-            }
             AppEvent::SettingsSelectionClosed => {
                 #[cfg(any(target_os = "windows", test))]
                 let windows_sandbox_setup_pending =
@@ -1837,58 +1723,6 @@ impl App {
                     self.chat_widget.show_cached_cloud_plugins();
                 }
             }
-            AppEvent::OpenRealtimeSoundDevices => self.chat_widget.open_realtime_sound_devices(),
-            AppEvent::OpenRealtimeVoices | AppEvent::PersistRealtimeVoiceSelection { .. }
-                if self.voice_settings_pending =>
-            {
-                self.chat_widget.add_info_message(
-                    "Voice settings request in progress.".to_owned(),
-                    /*hint*/ None,
-                );
-            }
-            AppEvent::OpenRealtimeVoices => self.load_realtime_voices(app_server),
-            AppEvent::RealtimeVoicesLoaded { origin, result } => {
-                self.voice_settings_pending = false;
-                if origin == self.active_thread_id() {
-                    match result {
-                        Ok(settings) => {
-                            self.chat_widget.open_realtime_voices(settings);
-                        }
-                        Err(error) => {
-                            tracing::warn!(%error, "failed to read voice settings");
-                            self.chat_widget.add_error_message("Failed to read voice settings".to_owned());
-                        }
-                    }
-                }
-            }
-            AppEvent::OpenRealtimeDevicePicker { kind } => self.list_realtime_devices(kind),
-            AppEvent::OpenRealtimeInputChannels { device } => self.chat_widget.open_realtime_input_channels(device),
-            AppEvent::RealtimeDevicesListed { origin, kind, result } => {
-                if origin == self.active_thread_id() {
-                    match result {
-                        Ok(devices) => self.chat_widget.open_realtime_device_picker(kind, devices),
-                        Err(error) => self.chat_widget.add_error_message(error),
-                    }
-                }
-            }
-            AppEvent::PersistRealtimeVoiceSelection { voice } => {
-                self.persist_realtime_voice(app_server, voice);
-            }
-            AppEvent::RealtimeVoiceSaved { origin, result } => {
-                self.voice_settings_pending = false;
-                if origin == self.active_thread_id() {
-                    match result {
-                        Ok(name) => self.chat_widget.add_info_message(
-                            format!("Voice set to {name}."),
-                            /*hint*/ None,
-                        ),
-                        Err(error) => {
-                            tracing::warn!(%error, "failed to save voice");
-                            self.chat_widget.add_error_message("Failed to save voice".to_owned());
-                        }
-                    }
-                }
-            }
             AppEvent::ToggleCloudServiceTier { thread_id, tier } => {
                 if self.active_thread_id() == Some(thread_id)
                     && self.chat_widget.thread_id() == Some(thread_id)
@@ -1931,7 +1765,6 @@ impl App {
             AppEvent::UpdateRateLimitSwitchPromptHidden(hidden) => {
                 self.chat_widget.set_rate_limit_switch_prompt_hidden(hidden);
             }
-            AppEvent::Dot(_) => unreachable!("Dot events have a separate dispatch path"),
             AppEvent::OpenAgentsOverview => self.open_agents_overview(app_server),
             AppEvent::GuardAgentsTaskKey(key) => {
                 self.chat_widget.set_view_transition_key_guard(
@@ -2412,8 +2245,6 @@ impl App {
             | AppEvent::ThreadHistoryEntryResponse { .. }
             | AppEvent::OpenDiff { .. }
             | AppEvent::SidebarDiffLoaded { .. }
-            | AppEvent::PetDisabled
-            | AppEvent::PetSelectionLoaded { .. }
             | AppEvent::McpLoginStarted { .. }
             | AppEvent::StartFileSearch(..)
             | AppEvent::ApplyBackendBannerFallback { .. }
@@ -2427,9 +2258,6 @@ impl App {
             | AppEvent::UpdateLunaReserveReasoning { .. }
             | AppEvent::UpdateModel(..)
             | AppEvent::ApplyModelSelection { .. }
-            | AppEvent::VoiceControl { .. }
-            | AppEvent::RealtimeCallCreated { .. }
-            | AppEvent::StopRealtimeConversation { .. }
             | AppEvent::ModelsLoaded { .. }
             | AppEvent::ApiKeyCompatModelsLoaded { .. }
             | AppEvent::ApplyAdvancedReasoning { .. }
@@ -2448,9 +2276,6 @@ impl App {
             | AppEvent::DisableUnavailableDaybreak { .. }
             | AppEvent::SelectSessionModel { .. }
             | AppEvent::SaveQuickDial { .. }
-            | AppEvent::OpenRealtimeSettings
-            | AppEvent::PersistRealtimeDevice { .. }
-            | AppEvent::PersistRealtimeInputChannel { .. }
             | AppEvent::PersistServiceTierSelection { .. }
             | AppEvent::UpdateAskForApprovalPolicy(..)
             | AppEvent::UpdateActivePermissionProfile(..)
@@ -2504,8 +2329,7 @@ impl App {
             | AppEvent::PersistAgentsOverviewGrouping(..)
             | AppEvent::SyntaxThemeSelected { .. }
             | AppEvent::KeymapCaptured { .. }
-            | AppEvent::KeymapCleared { .. }
-            | AppEvent::YearRecap(..) => {
+            | AppEvent::KeymapCleared { .. } => {
                 return Ok(Dispatch::Legacy(Box::new(LegacyEvent {
                     event,
                     from_agents_overview,
@@ -2725,9 +2549,7 @@ impl App {
                 {
                     tracing::warn!("timed out waiting for side-conversation shutdown");
                 }
-                if self.pending_shutdown_exit_thread_id.is_some()
-                    || self.voice_owner_thread_id().is_some()
-                {
+                if self.pending_shutdown_exit_thread_id.is_some() {
                     // This is a UI escape-hatch budget, not a protocol
                     // deadline. A healthy local thread/unsubscribe round trip
                     // should finish comfortably inside two seconds, while a
@@ -2751,7 +2573,6 @@ impl App {
                 })
             }
             ExitMode::Immediate => {
-                self.stop_realtime_conversation(app_server).await;
                 self.pending_shutdown_exit_thread_id = None;
                 AppRunControl::Exit(ExitReason::UserRequested)
             }
@@ -2822,15 +2643,6 @@ impl App {
             return Ok(AppRunControl::Continue);
         }
 
-        if let Err(error) = self
-            .stop_voice_for_removed_thread(app_server, thread_id)
-            .await
-        {
-            self.chat_widget
-                .add_error_message(format!("Failed to archive current thread: {error}"));
-            return Ok(AppRunControl::Continue);
-        }
-
         self.capture_session_inputs().await;
         // Keep the target subscribed and retain its approvals until the archive resolves.
         self.retain_thread_subscriptions();
@@ -2857,27 +2669,6 @@ impl App {
         {
             drop(hold);
             self.chat_widget.maybe_send_next_queued_input();
-        }
-    }
-
-    pub(super) fn reset_removed_voice(
-        &mut self,
-        key: ThreadKey,
-        thread_id: ThreadId,
-        revoked: Option<tokio_util::sync::CancellationToken>,
-        ready: tokio::sync::oneshot::Sender<bool>,
-    ) {
-        if let Some(job) = self
-            .threads
-            .overview
-            .pending_archives
-            .get_mut(&key)
-            .filter(|j| !j.restored.contains(&thread_id))
-        {
-            job.targets.insert(thread_id);
-            let owned = self.voice_owner_thread_id() == Some(thread_id)
-                && !revoked.is_some_and(|login| login.is_cancelled());
-            let _ = ready.send(owned && self.take_voice_stop().is_some());
         }
     }
 
@@ -2942,14 +2733,9 @@ impl App {
             return Ok(AppRunControl::Continue);
         }
 
-        let result = async {
-            self.stop_voice_for_removed_thread(app_server, thread_id)
-                .await?;
-            app_server
-                .delete_thread_with_saved_side_chats(thread_id)
-                .await
-        }
-        .await;
+        let result = app_server
+            .delete_thread_with_saved_side_chats(thread_id)
+            .await;
         Ok(match result {
             Ok(()) => {
                 self.track_agents_overview_notification(&ServerNotification::ThreadDeleted(

@@ -55,7 +55,7 @@ pub(super) fn preview_reader<'a>(
     }
     let opening = rows.preview(views.current_key()?)?;
     opening.update_history(opening.preview.as_ref()?.snapshot(), config, pager);
-    (!opening.reader.dot_cells().is_empty()).then_some(&mut opening.reader)
+    (!opening.reader.cells().is_empty()).then_some(&mut opening.reader)
 }
 
 impl CloudOpen {

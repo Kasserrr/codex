@@ -357,7 +357,7 @@ async fn history_hydration_archived_retry_uses_first_attempt_runtime_settings() 
 
 #[tokio::test]
 async fn incomplete_history_blocks_transcript_copy_save_and_replacement() -> Result<()> {
-    use super::realtime_requests::test_agent_message;
+    use super::session_lifecycle_requests::test_agent_message;
     use crate::app::agents_overview::tests::overview_thread;
     use crate::app_event::TranscriptExportDestination as Export;
     use codex_app_server_client::CloudClient;

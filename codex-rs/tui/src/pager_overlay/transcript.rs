@@ -28,8 +28,6 @@ pub(crate) struct TranscriptOverlay {
     cursor: Option<(u16, u16)>,
     notice: Option<String>,
     pending_notice_id: Option<u64>,
-    pub(crate) dot_panel: DotPanel,
-    pub(crate) dot_action: Option<crate::dot::MessageAction>,
     pub(crate) pending_thread_link: Option<codex_protocol::ThreadId>,
     pub(crate) browsing_footer: Option<Line<'static>>,
     find_transcript: Vec<crate::key_hint::KeyBinding>,
@@ -37,14 +35,6 @@ pub(crate) struct TranscriptOverlay {
     pub(super) pending_follow_close: Option<(u64, bool)>,
     pending_select_mode: bool,
     is_done: bool,
-}
-
-/// Visible regions around the reply reader in its last frame.
-#[derive(Clone, Copy, Default)]
-pub(crate) struct DotPanel {
-    pub(crate) room: Rect,
-    pub(crate) replies: Rect,
-    pub(crate) composer: Rect,
 }
 
 impl Overlay {
@@ -91,8 +81,6 @@ impl TranscriptOverlay {
             cursor: None,
             notice: None,
             pending_notice_id: None,
-            dot_panel: DotPanel::default(),
-            dot_action: None,
             pending_thread_link: None,
             browsing_footer: None,
             find_transcript: Vec::new(),
@@ -114,17 +102,13 @@ impl TranscriptOverlay {
             && !self.has_active_interaction()
             && self.view.history != TranscriptHistoryState::Failed;
         let mut body = area;
-        if self.is_dot_exchange() {
-            body.height = area.height.saturating_sub(self.reply_footer_height());
-        } else {
-            let header = Rect::new(area.x, area.y, area.width, area.height.min(/*other*/ 1));
-            Span::from("/ ".repeat(area.width as usize / 2))
-                .dim()
-                .render(header, buf);
-            "/ T R A N S C R I P T".dim().render(header, buf);
-            body.y = area.y.saturating_add(/*rhs*/ 1);
-            body.height = area.height.saturating_sub(if browsing { 2 } else { 5 });
-        }
+        let header = Rect::new(area.x, area.y, area.width, area.height.min(/*other*/ 1));
+        Span::from("/ ".repeat(area.width as usize / 2))
+            .dim()
+            .render(header, buf);
+        "/ T R A N S C R I P T".dim().render(header, buf);
+        body.y = area.y.saturating_add(/*rhs*/ 1);
+        body.height = area.height.saturating_sub(if browsing { 2 } else { 5 });
         self.scroll_layout_current = !browsing && !self.has_active_interaction();
         self.render_body(body, buf);
         if self.pending_select_mode {
@@ -146,11 +130,6 @@ impl TranscriptOverlay {
             /*height*/ 1,
         )
         .intersection(area);
-        let status = if self.is_dot_exchange() {
-            crate::bottom_pane::inset_footer_hint_area(status)
-        } else {
-            status
-        };
         self.cursor = None;
         if browsing && let Some(footer) = &self.browsing_footer {
             Widget::render(footer, status, buf);
@@ -218,7 +197,6 @@ impl TranscriptOverlay {
     }
 
     pub(crate) fn draw(&mut self, tui: &mut tui::Tui) -> Result<()> {
-        self.dot_panel = DotPanel::default();
         let mut delay = None;
         tui.draw(u16::MAX, |frame| {
             delay = self.paint(frame, frame.area());
@@ -338,10 +316,6 @@ impl TranscriptOverlay {
     pub(crate) fn is_done(&self) -> bool {
         self.is_done
     }
-    pub(crate) fn dot_tail_is_visible(&mut self) -> bool {
-        !self.is_dot_exchange() && self.view.dot_tail_is_visible(&self.cells)
-    }
-
     pub(crate) fn is_scrolled_to_bottom(&self) -> bool {
         self.view.is_following()
     }
@@ -375,9 +349,6 @@ impl TranscriptOverlay {
     }
 
     pub(crate) fn has_active_interaction(&self) -> bool {
-        if self.is_dot_exchange() {
-            return true;
-        }
         self.pending_select_mode || self.view.has_active_interaction()
     }
 
@@ -466,9 +437,6 @@ impl TranscriptOverlay {
     }
 
     pub(crate) fn insert_cell(&mut self, cell: Arc<dyn HistoryCell>) {
-        if self.is_dot_exchange() {
-            return;
-        }
         self.cells.push(cell);
     }
 
@@ -487,9 +455,6 @@ impl TranscriptOverlay {
     }
 
     pub(crate) fn insert_history_page(&mut self, index: usize, cells: Vec<Arc<dyn HistoryCell>>) {
-        if self.is_dot_exchange() {
-            return;
-        }
         let added = cells.len();
         // Older history can supply a sticky prompt without changing the tail.
         self.scroll_layout_current = false;
@@ -503,88 +468,15 @@ impl TranscriptOverlay {
         self.view.history_loaded(&self.cells, index..index + added);
     }
 
-    pub(crate) fn dot_view(&mut self) -> &mut TranscriptView {
+    pub(crate) fn view_mut(&mut self) -> &mut TranscriptView {
         &mut self.view
     }
 
-    pub(crate) fn dot_cells(&self) -> &[Arc<dyn HistoryCell>] {
+    pub(crate) fn cells(&self) -> &[Arc<dyn HistoryCell>] {
         &self.cells
     }
 
-    pub(crate) fn focus_dot_message_at(&mut self, position: ratatui::layout::Position) {
-        self.view.focus_dot_message_at(&self.cells, position);
-    }
-
-    pub(crate) fn dot_composer_focused(&self) -> bool {
-        self.view.reply_focus == Some(crate::dot::ReplyFocus::Composer)
-    }
-
-    pub(crate) fn is_dot_exchange(&self) -> bool {
-        self.view.reply_focus.is_some()
-    }
-
-    fn reply_footer_height(&self) -> u16 {
-        if self.view.is_search_editing() { 2 } else { 1 }
-    }
-
-    pub(crate) fn reply_panel_height(&mut self, width: u16, available: u16) -> Option<u16> {
-        // Leave room for the divider, a readable body and the footer in either half.
-        let cap = available.div_ceil(2);
-        let chrome = self.reply_footer_height() + 1;
-        if cap < chrome + 3 {
-            return None;
-        }
-        // Keep one empty row above the hints when the entire exchange fits.
-        let rows = self
-            .view
-            .dot_content_height(&self.cells, width, cap - chrome);
-        Some((chrome + rows + 1).min(cap))
-    }
-
-    pub(crate) fn replace_dot_exchange(
-        &mut self,
-        mut cells: Vec<Arc<dyn HistoryCell>>,
-        state: TranscriptHistoryState,
-        focus: Option<usize>,
-    ) {
-        use crate::dot::irc::DotMessageCell;
-
-        self.browsing_footer = Some(Line::from("Replies · Esc back"));
-        let old: std::collections::HashMap<_, _> = self
-            .cells
-            .iter()
-            .filter_map(|cell| {
-                let dot = DotMessageCell::from_cell(cell.as_ref())?;
-                Some((dot.message.id.as_str(), (dot, cell)))
-            })
-            .collect();
-        let mut initial_focus = None;
-        for (index, cell) in cells.iter_mut().enumerate() {
-            let Some(dot) = DotMessageCell::from_cell(cell.as_ref()) else {
-                continue;
-            };
-            if old.is_empty() {
-                initial_focus = Some(index);
-            } else if let Some(&(previous, retained)) = old.get(dot.message.id.as_str())
-                && previous == dot
-            {
-                *cell = Arc::clone(retained);
-            }
-        }
-        if !self.has_same_cells(&cells) {
-            self.replace_projection(cells);
-            self.view.refresh_dot_reading(&self.cells);
-        }
-        if let Some(index) = focus.or(initial_focus) {
-            self.view.focus_dot_entry(&self.cells, index);
-        }
-        if self.set_history_state(state) == TranscriptHistoryState::LoadingBeginning
-            && state == TranscriptHistoryState::Complete
-        {
-            self.pending_highlight = None;
-        }
-    }
-
+    #[cfg(test)]
     pub(crate) fn has_same_cells(&self, cells: &[Arc<dyn HistoryCell>]) -> bool {
         cells.len() == self.cells.len()
             && cells
@@ -594,17 +486,8 @@ impl TranscriptOverlay {
     }
 
     pub(crate) fn replace_cells(&mut self, cells: Vec<Arc<dyn HistoryCell>>) {
-        if self.is_dot_exchange() {
-            return;
-        }
-        self.replace_projection(cells);
-    }
-
-    fn replace_projection(&mut self, cells: Vec<Arc<dyn HistoryCell>>) {
-        if let Some(upload) = self.view.pending_dot_anchor(&self.cells) {
-            self.view.reanchor_dot_file(&cells, Some(&upload));
-        }
-        self.view.refresh_dot_find(&self.cells, &cells);
+        self.view
+            .restart_find_for_replaced_cells(&self.cells, &cells);
         self.scroll_layout_current = false;
         self.cells = cells;
         self.view.history_loaded(&self.cells, 0..0);
@@ -714,11 +597,6 @@ impl TranscriptOverlay {
         if key.kind == KeyEventKind::Release {
             return None;
         }
-        if self.is_dot_exchange() && key.code == KeyCode::Esc && !self.view.has_active_interaction()
-        {
-            self.is_done = true;
-            return Some(ViewAction::Changed);
-        }
         if !self.view.is_search_editing()
             && !self.view.is_select_mode()
             && (!self.view.has_active_interaction() || !self.view.owns_interaction_key(key))
@@ -785,10 +663,6 @@ impl TranscriptOverlay {
     }
 
     fn finish_select_follow(&mut self, close_overlay: bool) {
-        if self.view.has_dot_focus() {
-            self.view.end_select_mode();
-            return;
-        }
         self.view.jump_to_latest();
         if close_overlay {
             self.is_done = true;
@@ -825,8 +699,6 @@ impl TranscriptOverlay {
                 }
             }
             self.show_copy_notice(result);
-        } else if let ViewAction::Dot(action) = action {
-            self.dot_action = Some(action);
         } else if let ViewAction::OpenLink(url) = action {
             if let Some(thread_id) = crate::thread_links::thread_id(&url) {
                 self.pending_thread_link = Some(thread_id);

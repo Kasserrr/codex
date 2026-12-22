@@ -47,9 +47,6 @@ impl App {
     }
 
     pub(super) fn overlay_owns_input(&self) -> bool {
-        if self.dot_overlay_has_input_view() {
-            return false;
-        }
         self.overlay.is_some()
     }
 
@@ -339,10 +336,8 @@ impl App {
         {
             use crate::bottom_pane::BottomPaneView;
             view.cancel_vim_count();
-        } else if let Some(Overlay::Transcript(overlay)) = &mut self.overlay
-            && !overlay.dot_composer_focused()
-        {
-            overlay.dot_view().cancel_vim_count();
+        } else if let Some(Overlay::Transcript(overlay)) = &mut self.overlay {
+            overlay.view_mut().cancel_vim_count();
         } else if self.overlay.is_none()
             && self.chat_widget.no_modal_or_popup_active()
             && self.focused_document().is_some()
@@ -431,16 +426,13 @@ impl App {
             && let Some(view) = &self.agents_overview.workspace.view
         {
             use crate::bottom_pane::BottomPaneView;
-            return view.keymap_contexts().with_voice_toggle(&self.keymap);
+            return view.keymap_contexts();
         }
         use crate::keymap::KeymapContext;
         use crate::keymap::KeymapContextSet;
 
-        if self.dot_overlay_has_input_view() {
-            return self.chat_widget.keymap_contexts();
-        }
         if let Some(overlay) = &self.overlay {
-            let contexts = match overlay.input_transcript() {
+            return match overlay.input_transcript() {
                 Some(view) if view.is_search_editing() => {
                     KeymapContextSet::new(KeymapContext::Editor)
                 }
@@ -451,7 +443,6 @@ impl App {
                 Some(_) => KeymapContextSet::transcript(),
                 None => KeymapContextSet::new(KeymapContext::Pager),
             };
-            return contexts.with_voice_toggle(&self.keymap);
         }
         if self.chat_widget.no_modal_or_popup_active()
             && let Some(doc) = self.focused_document()
@@ -462,32 +453,27 @@ impl App {
                 KeymapContextSet::new(KeymapContext::Editor)
             } else {
                 KeymapContextSet::transcript()
-            }
-            .with_voice_toggle(&self.keymap);
+            };
         }
         if self.transcript_view.is_search_editing() && self.chat_widget.no_modal_or_popup_active() {
-            return KeymapContextSet::new(KeymapContext::Editor).with_voice_toggle(&self.keymap);
+            return KeymapContextSet::new(KeymapContext::Editor);
         }
         if self.transcript_view.is_select_mode() && self.chat_widget.no_modal_or_popup_active() {
-            return KeymapContextSet::transcript()
-                .with_transcript_select()
-                .with_voice_toggle(&self.keymap);
+            return KeymapContextSet::transcript().with_transcript_select();
         }
         if self.transcript_view.is_activity_focused() && self.chat_widget.no_modal_or_popup_active()
         {
-            return KeymapContextSet::activity().with_voice_toggle(&self.keymap);
+            return KeymapContextSet::activity();
         }
         if self.backtrack.overlay_preview_active && self.chat_widget.no_modal_or_popup_active() {
-            return KeymapContextSet::browsing().with_voice_toggle(&self.keymap);
+            return KeymapContextSet::browsing();
         }
-        let voice_available = self.chat_widget.realtime_microphone_shortcut_available()
-            || self.voice_owner_thread_id().is_some();
         let contexts = self.chat_widget.keymap_contexts();
-        let contexts = if self.chat_widget.no_modal_or_popup_active() {
+        if self.chat_widget.no_modal_or_popup_active() {
             let contexts = contexts
                 .with(KeymapContext::Global)
                 .with(KeymapContext::Chat);
-            let contexts = if self.transcript_view.is_detailed() {
+            if self.transcript_view.is_detailed() {
                 contexts.with_transcript_close()
             } else if self.local_settings.transcript_mode.is_owned()
                 && !self.transcript_view.has_active_interaction()
@@ -499,43 +485,13 @@ impl App {
                 contexts.with_chat_scroll()
             } else {
                 contexts
-            };
-            if voice_available {
-                contexts.with(KeymapContext::Voice)
-            } else {
-                contexts
             }
         } else {
             contexts
-        };
-        contexts.with_voice_toggle(&self.keymap)
-    }
-
-    pub(super) fn voice_toggle_pressed(&self, key: KeyEvent) -> bool {
-        !self.chat_widget.cloud_connection_pending()
-            && key.kind == KeyEventKind::Press
-            && self
-                .active_keymap_contexts()
-                .contains_action(crate::keymap::KeymapActionId {
-                    context: crate::keymap::KeymapContext::Chat,
-                    action: "toggle_voice",
-                })
-            && self.keymap.chat.toggle_voice.is_pressed(key)
-    }
-
-    pub(super) async fn toggle_voice_from_key(&mut self, tui: &mut tui::Tui, key: KeyEvent) {
-        self.cancel_transcript_browsing(tui);
-        if !self.chat_widget.handle_startup_submission_key(key) {
-            self.control_voice(crate::app_event::VoiceControl::Toggle)
-                .await;
         }
     }
 
     pub(super) async fn launch_external_editor(&mut self, tui: &mut tui::Tui) {
-        self.chat_widget
-            .empty_state_animation
-            .borrow_mut()
-            .pause_clock();
         let editor_cmd = match external_editor::resolve_editor_command() {
             Ok(cmd) => cmd,
             Err(external_editor::EditorError::MissingEditor) => {
@@ -599,10 +555,6 @@ impl App {
     }
 
     pub(super) fn request_external_editor_launch(&mut self, tui: &mut tui::Tui) {
-        self.chat_widget
-            .empty_state_animation
-            .borrow_mut()
-            .pause_clock();
         self.chat_widget
             .set_external_editor_state(ExternalEditorState::Requested);
         if self.chat_widget.cloud_connection_pending() {

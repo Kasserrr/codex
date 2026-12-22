@@ -7,17 +7,16 @@ use crate::history_cell::ForkedThreadHistoryCell;
 use crate::style::accent_color;
 
 impl ChatWidget {
-    /// Voice transcripts, renames and goals can save a thread without a live turn.
+    /// Renames and goals can save a thread without a live turn.
     pub(crate) fn has_persistable_activity(&self) -> bool {
         self.is_agent_turn_running()
             || self.last_turn_id().is_some()
-            || self.may_receive_realtime_transcripts()
             || self.thread_name.is_some()
             || self.current_goal_status.is_some()
     }
 
     /// A parked widget continues the session it originally received. Read-only
-    /// snapshots need reattachment, and voice uses its own background owner.
+    /// snapshots need reattachment.
     pub(crate) fn has_retainable_thread(&self, thread_id: ThreadId) -> bool {
         self.thread_id == Some(thread_id)
             && self.bottom_pane.thread_view_id() == self.view_id()
@@ -27,7 +26,6 @@ impl ChatWidget {
             && !self.is_read_only_view()
             && !self.has_provider_error()
             && !self.thread_stream_disconnected
-            && !self.has_realtime_handoff()
     }
 
     /// Reconcile this task with retained account state before sending its initial or queued prompt.
@@ -189,10 +187,6 @@ impl ChatWidget {
                 thread_id: session.thread_id,
             });
         }
-        self.realtime_conversation_available_for_thread =
-            codex_realtime_webrtc::RealtimeWebrtcSession::is_supported();
-        self.bottom_pane
-            .set_voice_command_enabled(self.realtime_conversation_available_for_thread);
         self.bottom_pane
             .set_queue_submissions(/*queue_submissions*/ false);
         // A server-only provider may already match the catalog even though bootstrap used
@@ -462,7 +456,7 @@ impl ChatWidget {
         self.current_rollout_path = rollout_path;
         self.clear_background_terminals();
         self.input_queue.clear();
-        self.reset_realtime_conversation();
+        self.reset_delegated_turn_items();
         // Finish any output not yet drained from the old runtime without live completion actions.
         self.on_task_complete(
             /*last_agent_message*/ None, /*completion*/ None, /*from_replay*/ true,
@@ -478,11 +472,11 @@ impl ChatWidget {
             let mut replaying_delegation = false;
             for item in turn.item_payloads() {
                 if matches!(item, ThreadItemPayload::UserMessage { content, .. }
-                    if realtime::realtime_delegation_input(content).is_some())
+                    if realtime_delegation_input(content).is_some())
                 {
                     replaying_delegation = true;
                 }
-                if replaying_delegation && realtime::is_private_realtime_agent_item(item) {
+                if replaying_delegation && is_private_realtime_agent_item(item) {
                     continue;
                 }
                 let (markdown, source) = match item {

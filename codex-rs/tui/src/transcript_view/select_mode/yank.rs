@@ -24,10 +24,7 @@ impl TranscriptView {
         let snapshot = self.snapshot_cells()?;
         let cells = snapshot.as_ref();
         let cursor = self.selection.as_ref()?.end;
-        if matches!(motion, CursorMotion::Beginning)
-            && !self.has_dot_focus()
-            && self.history.has_unloaded_history()
-        {
+        if matches!(motion, CursorMotion::Beginning) && self.history.has_unloaded_history() {
             // Keep the original caret in its retained revision while pages are prepended.
             self.cancel_pending_select_search();
             self.jump_to_beginning(cells);
@@ -105,9 +102,7 @@ impl TranscriptView {
             }
             CursorMotion::Rows(_) | CursorMotion::Character(_) => return None,
         };
-        if (self.has_dot_focus() && mark.anchor.key != cursor.key)
-            || (mark.active_edges.is_some() && mark.anchor == cursor)
-        {
+        if mark.active_edges.is_some() && mark.anchor == cursor {
             return None;
         }
         self.cancel_pending_select_search();

@@ -825,8 +825,8 @@ async fn document_preview_scenario() -> Result<()> {
         }
     }
     app.chat_widget
-        .set_pet_image_support_for_tests(crate::pets::PetImageSupport::Unsupported(
-            crate::pets::PetImageUnsupportedReason::Terminal,
+        .set_image_support_for_tests(crate::image_protocol::ImageSupport::Unsupported(
+            crate::image_protocol::ImageUnsupportedReason::Terminal,
         ));
     image::RgbImage::new(24, 16).save(dir.path().join("figure.png"))?;
     app.open_document(

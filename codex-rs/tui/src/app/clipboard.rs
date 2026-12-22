@@ -11,12 +11,6 @@ impl App {
     pub(super) fn handle_widget_key_action(&mut self, tui: &mut tui::Tui, action: KeyEventAction) {
         match action {
             KeyEventAction::None => {}
-            KeyEventAction::DotSubmitted => {
-                if self.dot_composer_focused() {
-                    self.close_dot_exchange(tui);
-                    self.transcript_view.jump_to_latest();
-                }
-            }
             KeyEventAction::CopyLastResponse(text) => {
                 let result = tui
                     .clipboard
@@ -85,7 +79,6 @@ impl App {
         self.chat_widget.finish_image_paste(event, composer_open);
         let current = tui.is_owned_screen() && composer_open;
         let composer_visible = current;
-        let composer_visible = composer_visible || self.dot_composer_focused();
         if let Some(completion) = tui.clipboard.poll() {
             let passive = self
                 .conversation_frame
@@ -93,10 +86,7 @@ impl App {
                 .map(|panes| self.thread_view_key(panes.passive_thread));
             let selected = self.thread_views.current_key();
             let mut follow_selected = false;
-            for (key, thread) in self
-                .thread_views
-                .iter_including_voice_mut(&mut self.background_voice)
-            {
+            for (key, thread) in self.thread_views.iter_mut() {
                 let focused = key == selected;
                 if let Some(characters) = thread
                     .chat_widget
@@ -152,10 +142,7 @@ impl App {
             self.chat_widget.cancel_composer_primary();
         }
         if !current || reset {
-            for (_, thread) in self
-                .thread_views
-                .iter_including_voice_mut(&mut self.background_voice)
-            {
+            for (_, thread) in self.thread_views.iter_mut() {
                 thread.transcript_view.cancel_primary();
                 thread
                     .chat_widget

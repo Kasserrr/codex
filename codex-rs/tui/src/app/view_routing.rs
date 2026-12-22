@@ -65,10 +65,6 @@ impl App {
             self.note_thread_stream_gap(key);
             return;
         }
-        if matches!(notification, ServerNotification::ThreadRealtimeStarted(_)) {
-            self.invalidate_thread_view(key);
-            return;
-        }
         if matches!(
             notification,
             ServerNotification::ThreadClosed(_)
@@ -160,7 +156,6 @@ impl App {
             AppEvent::AppendMessageHistoryEntry { .. }
                 | AppEvent::LookupMessageHistoryEntry { .. }
                 | AppEvent::LookupMessageHistoryBatch { .. }
-                | AppEvent::Dot(crate::dot::Event::Send { .. })
         ) || (event.has_independent_destination()
             && view_id
                 .backend_id
@@ -169,13 +164,7 @@ impl App {
             return Some(*event);
         }
         let key = view_id.parked_key()?;
-        if self
-            .thread_views
-            .get_including_voice_mut(key, &mut self.background_voice)?
-            .chat_widget
-            .view_id()
-            != &view_id
-        {
+        if self.thread_views.get_mut(key)?.chat_widget.view_id() != &view_id {
             return None;
         }
         if let AppEvent::InsertHistoryCell(cell) = &mut *event {
@@ -193,7 +182,7 @@ impl App {
             }
         }
         self.thread_views
-            .get_including_voice_mut(key, &mut self.background_voice)?
+            .get_mut(key)?
             .apply_background_event(tui, *event);
         None
     }
@@ -242,13 +231,13 @@ impl App {
 impl AppEvent {
     /// These consumers already route by origin (or own a terminal-wide resource).
     fn has_independent_destination(&self) -> bool {
-        self.is_allowed_from_parked_voice()
-            || matches!(
-                self,
-                AppEvent::SubmitThreadOp { .. }
-                    | AppEvent::UserVerificationApproved { .. }
-                    | AppEvent::RealtimeCallCreated { .. }
-            )
+        matches!(
+            self,
+            AppEvent::SubmitThreadOp { .. }
+                | AppEvent::UserVerificationApproved { .. }
+                | AppEvent::SyncThreadGitBranch { .. }
+                | AppEvent::RefreshRateLimits { .. }
+        )
     }
 }
 
@@ -257,11 +246,6 @@ impl ThreadView {
         let mut output = HistoryOutput::for_view(tui, self);
         match event {
             AppEvent::InsertHistoryCell(cell) => self.insert_history_cell(&mut output, cell),
-            AppEvent::CommitRealtimeTranscriptHistory => {
-                for cell in self.chat_widget.take_realtime_transcript_history() {
-                    self.insert_history_cell(&mut output, cell);
-                }
-            }
             AppEvent::InsertRecoveredHistoryCell { cell, order } => {
                 self.insert_recovered_history_cell(&mut output, cell, &order);
             }
@@ -315,14 +299,6 @@ impl ThreadView {
             } => {
                 self.chat_widget
                     .finish_thread_usage_refresh(thread_id, request_id, result);
-            }
-            AppEvent::ConfiguredPetLoaded {
-                generation,
-                pet_id,
-                result,
-            } => {
-                self.chat_widget
-                    .finish_configured_pet_load(generation, pet_id, result);
             }
             // A superseded load can finish after the current one. Check its
             // scope before coalescing so it cannot evict the valid completion.

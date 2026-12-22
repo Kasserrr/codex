@@ -231,10 +231,7 @@ impl App {
         // Local and Cloud sessions share the saved login. Either can report a change.
         if self.backend_registry.connected_cloud_owner().is_some() {
             self.backend_registry.cloud_task_epoch = Default::default();
-            for (_, view) in self
-                .thread_views
-                .iter_including_voice_mut(&mut self.background_voice)
-            {
+            for (_, view) in self.thread_views.iter_mut() {
                 view.chat_widget.on_task_search_result(
                     /*query*/ None,
                     /*cloud*/ true,

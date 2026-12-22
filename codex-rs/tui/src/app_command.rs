@@ -1,4 +1,3 @@
-use std::fmt;
 use std::path::PathBuf;
 
 use codex_app_server_protocol::AskForApproval;
@@ -23,58 +22,6 @@ use codex_protocol::request_permissions::RequestPermissionsResponse;
 use codex_utils_path_uri::PathUri;
 use serde_json::Value;
 
-/// Keeps ICE credentials out of command diagnostics.
-/// Convert back to a string only at the media signaling boundary.
-#[derive(Clone, PartialEq, Eq)]
-pub(crate) struct RealtimeSdp(String);
-
-impl From<String> for RealtimeSdp {
-    fn from(value: String) -> Self {
-        Self(value)
-    }
-}
-
-impl From<RealtimeSdp> for String {
-    fn from(value: RealtimeSdp) -> Self {
-        value.0
-    }
-}
-
-impl fmt::Debug for RealtimeSdp {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        formatter.write_str("<redacted>")
-    }
-}
-
-/// Keeps spoken answers out of command diagnostics.
-/// Convert back to a string only at the app-server signaling boundary.
-#[derive(Clone, PartialEq, Eq)]
-pub(crate) struct RealtimeSpeechText(String);
-
-impl From<String> for RealtimeSpeechText {
-    fn from(value: String) -> Self {
-        Self(value)
-    }
-}
-
-impl From<RealtimeSpeechText> for String {
-    fn from(value: RealtimeSpeechText) -> Self {
-        value.0
-    }
-}
-
-impl RealtimeSpeechText {
-    pub(crate) fn as_str(&self) -> &str {
-        &self.0
-    }
-}
-
-impl fmt::Debug for RealtimeSpeechText {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        formatter.write_str("<redacted>")
-    }
-}
-
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum CloudSubmissionIntent {
     /// Use the TUI's known turn for explicit operations such as safety retries.
@@ -92,21 +39,6 @@ pub(crate) enum CloudSubmissionIntent {
 pub(crate) enum AppCommand {
     Interrupt,
     CleanBackgroundTerminals,
-    RealtimeConversationStart {
-        thread_id: ThreadId,
-        attempt_id: u64,
-        offer_sdp: RealtimeSdp,
-    },
-    RealtimeConversationStop {
-        thread_id: ThreadId,
-    },
-    RealtimeConversationSpeech {
-        thread_id: ThreadId,
-        attempt_id: u64,
-        input_generation: u64,
-        delivery_id: u64,
-        text: RealtimeSpeechText,
-    },
     RunUserShellCommand {
         command: String,
     },
@@ -207,15 +139,6 @@ pub(crate) struct UserVerificationFailure {
 }
 
 impl AppCommand {
-    pub(crate) fn realtime_thread_id(&self) -> Option<ThreadId> {
-        match self {
-            Self::RealtimeConversationStart { thread_id, .. }
-            | Self::RealtimeConversationStop { thread_id }
-            | Self::RealtimeConversationSpeech { thread_id, .. } => Some(*thread_id),
-            _ => None,
-        }
-    }
-
     pub(crate) fn interrupt() -> Self {
         Self::Interrupt
     }
@@ -383,7 +306,3 @@ impl From<&AppCommand> for AppCommand {
         value.clone()
     }
 }
-
-#[cfg(test)]
-#[path = "app_command_tests.rs"]
-mod tests;

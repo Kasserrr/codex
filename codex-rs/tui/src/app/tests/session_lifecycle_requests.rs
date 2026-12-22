@@ -5,8 +5,6 @@ mod cloud_rows;
 #[path = "dynamic_tool_test_support.rs"]
 mod dynamic_tool_test_support;
 
-use super::realtime_requests::test_agent_message;
-use super::realtime_requests::test_user_message;
 use super::*;
 use crate::app::session_lifecycle::FreshSessionStart;
 use crate::app_event::TranscriptExportDestination;
@@ -1851,6 +1849,31 @@ async fn cloud_recovery_discards_a_reply_cut_short_by_steers() -> Result<()> {
         );
     }
     Ok(())
+}
+
+pub(super) fn test_agent_message(id: &str, text: &str) -> ThreadItemPayload {
+    ThreadItemPayload::AgentMessage {
+        file_environment: None,
+        moderation: None,
+        id: id.into(),
+        text: text.into(),
+        phase: Some(codex_protocol::models::MessagePhase::FinalAnswer),
+        questions: None,
+        memory_citation: None,
+        delivery: None,
+        intelligent_ui: None,
+    }
+}
+
+pub(super) fn test_user_message(id: &str, text: &str) -> ThreadItemPayload {
+    ThreadItemPayload::UserMessage {
+        id: id.into(),
+        client_id: None,
+        content: vec![codex_app_server_protocol::UserInput::Text {
+            text: text.into(),
+            text_elements: Vec::new(),
+        }],
+    }
 }
 
 fn question_item(id: ThreadId, request: &str) -> ServerNotification {
@@ -5263,54 +5286,9 @@ pub(super) async fn start_recording_remote_app_server(
 pub(super) async fn start_recording_app_server_with_history(
     config: &Config,
     history_capabilities: HistoryCapabilities,
-    blocked_thread_list: Option<(ThreadId, oneshot::Sender<()>, oneshot::Receiver<()>)>,
-    failed_thread_name: Option<&'static str>,
-    thread_params_mode: crate::app_server_session::ThreadParamsMode,
-    loader_overrides: LoaderOverrides,
-) -> Result<RecordingAppServer> {
-    start_recording_app_server_with_realtime_speech(
-        config,
-        history_capabilities,
-        blocked_thread_list,
-        failed_thread_name,
-        thread_params_mode,
-        RealtimeRequestBehavior::Forward,
-        loader_overrides,
-    )
-    .await
-}
-
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub(super) enum RealtimeRequestBehavior {
-    Forward,
-    AcceptStart,
-    AcceptSpeech,
-    AcceptSpeechAndStallStop,
-}
-
-pub(super) async fn start_recording_realtime_speech_app_server(
-    config: &Config,
-    realtime_behavior: RealtimeRequestBehavior,
-) -> Result<RecordingAppServer> {
-    start_recording_app_server_with_realtime_speech(
-        config,
-        HistoryCapabilities::Current,
-        /*blocked_thread_list*/ None,
-        /*failed_thread_name*/ None,
-        crate::app_server_session::ThreadParamsMode::Embedded,
-        realtime_behavior,
-        LoaderOverrides::default(),
-    )
-    .await
-}
-
-pub(super) async fn start_recording_app_server_with_realtime_speech(
-    config: &Config,
-    history_capabilities: HistoryCapabilities,
     mut blocked_thread_list: Option<(ThreadId, oneshot::Sender<()>, oneshot::Receiver<()>)>,
     failed_thread_name: Option<&'static str>,
     thread_params_mode: crate::app_server_session::ThreadParamsMode,
-    realtime_behavior: RealtimeRequestBehavior,
     loader_overrides: LoaderOverrides,
 ) -> Result<RecordingAppServer> {
     let mut embedded = crate::start_embedded_app_server(
@@ -5392,11 +5370,6 @@ pub(super) async fn start_recording_app_server_with_realtime_speech(
                         .lock()
                         .expect("request recorder lock")
                         .push(request.clone());
-                    if realtime_behavior == RealtimeRequestBehavior::AcceptSpeechAndStallStop
-                        && request.method == "thread/realtime/stop"
-                    {
-                        continue;
-                    }
                     let request_id = request.id.clone();
                     let params = request.params.as_ref();
                     if request.method == "thread/loaded/list" {
@@ -5437,20 +5410,7 @@ pub(super) async fn start_recording_app_server_with_realtime_speech(
                             .is_some_and(|tools| {
                                 tools.iter().any(|tool| tool["type"] == "namespace")
                             });
-                    let fake_realtime_response = (realtime_behavior
-                        == RealtimeRequestBehavior::AcceptStart
-                        && request.method == "thread/realtime/start")
-                        || (matches!(
-                            realtime_behavior,
-                            RealtimeRequestBehavior::AcceptSpeech
-                                | RealtimeRequestBehavior::AcceptSpeechAndStallStop
-                        ) && request.method == "thread/realtime/appendSpeech");
-                    let response = if fake_realtime_response {
-                        JSONRPCMessage::Response(JSONRPCResponse {
-                            id: request_id,
-                            result: serde_json::json!({}),
-                        })
-                    } else if (matches!(
+                    let response = if (matches!(
                         history_capabilities,
                         HistoryCapabilities::ItemsListFails
                             | HistoryCapabilities::ItemsAndSummaryTurnsFail

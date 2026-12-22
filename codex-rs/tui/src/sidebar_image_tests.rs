@@ -1,8 +1,8 @@
 #![cfg(test)]
 
 use super::SidebarImage;
-use crate::pets::ImageProtocol;
-use crate::pets::KittyPlacement;
+use crate::image_protocol::ImageProtocol;
+use crate::image_protocol::KittyPlacement;
 use image::Rgb;
 use image::RgbImage;
 use image::codecs::jpeg::JpegEncoder;

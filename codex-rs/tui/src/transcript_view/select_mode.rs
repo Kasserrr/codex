@@ -171,9 +171,6 @@ impl SelectMode {
 impl TranscriptView {
     /// Enter at the accepted Find hit, preferring the bottommost visible selectable position.
     pub(crate) fn begin_select_mode(&mut self, cells: &[Arc<dyn HistoryCell>]) -> bool {
-        if self.dot_focus.is_some() || self.begin_dot_navigation(cells) {
-            return true;
-        }
         if self.select_mode.is_some() {
             return true;
         }
@@ -218,9 +215,6 @@ impl TranscriptView {
     }
 
     pub(crate) fn is_select_mode(&self) -> bool {
-        if self.dot_focus.is_some() {
-            return true;
-        }
         self.select_mode.is_some()
     }
 
@@ -240,9 +234,7 @@ impl TranscriptView {
         &mut self,
         cells: &[Arc<dyn HistoryCell>],
     ) -> ViewAction {
-        if self.has_dot_focus() && self.select_mode.is_none() {
-            self.focus_first_dot_message(cells);
-        } else if let Some(mode) = &mut self.select_mode {
+        if let Some(mode) = &mut self.select_mode {
             if mode.yank == Some(PendingYank::Beginning) {
                 mode.yank = None;
                 return self
@@ -311,11 +303,6 @@ impl TranscriptView {
             return Some(ViewAction::Changed);
         }
         let pending_yank = pending == Some(PendingYank::Motion);
-        if self.dot_focus.is_some()
-            && let Some(action) = self.dot_key(key, cells)
-        {
-            return Some(action);
-        }
         let yank_lines = (pending_yank && yank)
             || (pressed
                 && code == KeyCode::Char('y')
@@ -489,10 +476,9 @@ impl TranscriptView {
                     .unwrap_or(ViewAction::Changed),
             );
         }
-        // Tables step cell by cell. Dot row motions must stay in the same message.
-        let step_by_step = self.table_mark().is_some()
-            || matches!(motion, CursorMotion::Character(_))
-            || (self.has_dot_focus() && matches!(motion, CursorMotion::Rows(_)));
+        // Tables step cell by cell.
+        let step_by_step =
+            self.table_mark().is_some() || matches!(motion, CursorMotion::Character(_));
         if count > 1 && step_by_step {
             let mut previous = None;
             for _ in 0..count {
@@ -512,19 +498,12 @@ impl TranscriptView {
     }
 
     pub(crate) fn finish_select_copy(&mut self) {
-        if self.has_dot_focus() {
-            self.end_select_mode();
-            return;
-        }
         self.jump_to_latest();
     }
 
     fn exit_select_mode(&mut self) -> ViewAction {
         self.end_select_mode();
         self.close_search_after_select_mode();
-        if self.dot_focus.is_some() {
-            return ViewAction::Changed;
-        }
 
         ViewAction::ExitSelectMode
     }
@@ -777,14 +756,6 @@ impl TranscriptView {
         layout: &TextLayout,
         cells: &[Arc<dyn HistoryCell>],
     ) {
-        if self.has_dot_focus()
-            && self
-                .selection
-                .as_ref()
-                .is_some_and(|s| s.start.key != anchor.key)
-        {
-            return;
-        }
         let text = layout.text();
         let containing = text
             .grapheme_indices(/*is_extended*/ true)

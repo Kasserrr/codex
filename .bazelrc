@@ -76,9 +76,6 @@ common --jobs=30
 # executor. CI configs override TestRunner below when tests must remain local
 # on their runner.
 common:remote --strategy=remote
-# Native Mac voice actions need the local Apple tools; Linux remains remote.
-common:macos --strategy=VoiceNativePrefix=remote,sandboxed,local
-common:macos --strategy=VoiceNativeRuntime=remote,sandboxed,local
 common:remote --extra_execution_platforms=//:rbe
 common:remote --jobs=800
 # TODO(team): Evaluate if this actually helps, zbarsky is not sure, everything seems bottlenecked on `core` either way.
@@ -201,7 +198,6 @@ common:ci-v8 --build_metadata=TAG_workflow=v8
 common:ci-v8 --build_metadata=TAG_os=linux
 
 # Native Windows MSVC builds use the registered LLVM toolchain and its SDK.
-# Voice's separately declared native build tools still need the runner environment.
 # Client environment capture and repository discovery happen before target
 # transitions, so these runner settings cannot live in runtime_package.bzl.
 build:ci-windows-msvc --repo_env=BAZEL_MSVC_RUNTIME_VISUAL_STUDIO_EULA=1
@@ -241,7 +237,7 @@ build:release --@rules_rust//rust/settings:extra_exec_rustc_flag=-Cdebug-asserti
 # Opt in for target and host dependencies; normal Bazel builds keep defaults.
 build:release --features=cargo-release-profile
 build:release --host_features=cargo-release-profile
-# Bubblewrap and voice set release options on their own native rules.
+# Bubblewrap sets release options on its own native rules.
 
 # Optional per-user local overrides.
 try-import %workspace%/user.bazelrc

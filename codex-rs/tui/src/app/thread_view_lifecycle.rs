@@ -60,7 +60,7 @@ impl App {
         let Some(previous) = self.thread_views.current_key() else {
             return false;
         };
-        if previous.thread_id == thread_id || self.chat_widget.may_receive_realtime_transcripts() {
+        if previous.thread_id == thread_id {
             return false;
         }
         // Preferences and account details can change while another thread is
@@ -194,7 +194,6 @@ impl App {
                 .unwrap_or_default();
             self.apply_session_account(&mut init, account);
         }
-        self.park_dot();
         let retain_previous = self.prepare_view_for_selection(tui, thread_id);
         let presented = preserve_screen.then(|| std::mem::take(&mut self.conversation_frame));
         let before_replay = if retain_side_view {
@@ -353,7 +352,6 @@ impl App {
     }
 
     pub(super) fn select_loaded_view(&mut self, key: ThreadKey) {
-        self.park_dot();
         self.select_widget(WidgetSelection::Select(key), /*session*/ None);
     }
 
@@ -382,7 +380,6 @@ impl App {
             .borrow_mut()
             .view
             .cancel_primary();
-        self.sync_dot_availability();
         self.config_notification_test_pending = None;
         let replacing = !matches!(next, WidgetSelection::Select(_));
         let same_backend = match &next {
@@ -391,13 +388,6 @@ impl App {
                 self.selected_backend_id() == key.backend_id
             }
         };
-        let departing = &mut self.thread_views.current_mut().chat_widget;
-        if departing.has_realtime_handoff() && !departing.realtime_conversation_is_running() {
-            self.threads.retain_realtime_replay_state(
-                departing,
-                !matches!(next, WidgetSelection::Replace(..)),
-            );
-        }
         let mut retired = None;
         let (previous, chat_widget, task_root) = match next {
             WidgetSelection::Replace(widget, thread_id) => {
@@ -516,16 +506,6 @@ impl App {
         }
         chat_widget.restore_kill_buffer_snapshot(previous.take_kill_buffer_snapshot());
         crate::markdown_render::preferences::init(chat_widget.local_settings.tui.rendering);
-        if previous.realtime_conversation_is_running() {
-            previous.park_voice();
-            let key = previous.view_id().parked_key();
-            self.background_voice = match retired {
-                Some(widget) => Some((*widget).into()),
-                None => key
-                    .and_then(|key| self.thread_views.remove(key))
-                    .map(super::voice_owner::BackgroundVoice),
-            };
-        }
         if same_backend && self.chat_widget.thread_params_mode == crate::ThreadParamsMode::Cloud {
             self.bind_cloud_account_skills(self.selected_backend_id());
         }

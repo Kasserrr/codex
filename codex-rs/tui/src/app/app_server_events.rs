@@ -657,11 +657,6 @@ impl App {
                 return;
             }
             ServerNotification::AccountUpdated(notification) => {
-                if !self.reconnect.offline
-                    && notification.reason != Some(AccountUpdateReason::WorkspaceRoutingReady)
-                {
-                    self.recheck_dot_login(app_server_client);
-                }
                 let owner = app_server_client.backend_id();
                 self.cancel_agents_overview_refresh(owner);
                 self.reset_agents_overview_discovery(owner);
@@ -820,13 +815,7 @@ impl App {
                         }
                     }
                 }
-                let background_voice = self.background_voice.as_ref().is_some_and(|owner| {
-                    owner.thread_id() == Some(thread_id) && owner.realtime_conversation_is_running()
-                });
-                if self.task_root.is_none()
-                    && !self.pending_startup_thread_start
-                    && !background_voice
-                {
+                if self.task_root.is_none() && !self.pending_startup_thread_start {
                     return;
                 }
                 if delivered {
@@ -841,7 +830,7 @@ impl App {
                 {
                     return;
                 }
-                if self.task_root.is_none() && !background_voice {
+                if self.task_root.is_none() {
                     self.startup_events
                         .push_back(ThreadBufferedEvent::Notification(Box::new(notification)));
                 } else if let Err(err) = self
@@ -1101,11 +1090,6 @@ impl App {
             return;
         }
 
-        let background_voice = self.background_voice.as_ref().is_some_and(|owner| {
-            owner.realtime_conversation_is_running()
-                && owner.thread_id().is_some()
-                && owner.thread_id() == thread_id
-        });
         if thread_id
             .is_some_and(|thread_id| self.threads.abandoned_side_threads.contains(&thread_id))
         {
@@ -1120,11 +1104,7 @@ impl App {
             .await;
             return;
         }
-        if thread_id.is_some()
-            && self.task_root.is_none()
-            && !background_voice
-            && self.pending_startup_thread_start
-        {
+        if thread_id.is_some() && self.task_root.is_none() && self.pending_startup_thread_start {
             if let Some(unsupported) = self
                 .threads
                 .pending_app_server_requests
@@ -1177,7 +1157,6 @@ impl App {
                 && self.active_thread_id() != Some(thread_id))
                 || self.chat_widget.cloud_connection_pending())
             && !unsupported_request
-            && !background_voice
             && let Some(requests) = self
                 .threads
                 .overview
@@ -1189,7 +1168,6 @@ impl App {
         }
         if thread_id.is_some()
             && self.task_root.is_none()
-            && !background_voice
             && !self.pending_startup_thread_start
             && !unsupported_request
         {
@@ -1271,7 +1249,7 @@ impl App {
             return;
         };
 
-        if self.task_root.is_none() && !background_voice {
+        if self.task_root.is_none() {
             self.startup_events
                 .push_back(ThreadBufferedEvent::Request(Box::new(
                     buffered_request.request,

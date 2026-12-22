@@ -515,11 +515,6 @@ async fn statusline_returning_to_a_thread_fetches_fresh_state_and_discards_its_o
         json!({"contents":[{"uri":URI,"mimeType":"application/json","text":"\"old footer\""}]});
     assert!(old.send(Ok(Ok(late.clone()))).is_err());
     assert!(other.send(Ok(Ok(late))).is_err());
-    advance(/*millis*/ 1_000).await;
-    let mut parked = reader.read(URI).await;
-    reader.chat.park_voice();
-    reader.chat.refresh_status_line();
-    parked.closed().await;
     reader.assert_idle();
 }
 

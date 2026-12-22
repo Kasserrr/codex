@@ -83,9 +83,7 @@ impl TranscriptView {
             }
             CursorMotion::Beginning | CursorMotion::End => {
                 mode.preferred_column = None;
-                if matches!(motion, CursorMotion::Beginning)
-                    && !self.has_dot_focus()
-                    && self.history.has_unloaded_history()
+                if matches!(motion, CursorMotion::Beginning) && self.history.has_unloaded_history()
                 {
                     self.jump_to_beginning(cells);
                 }
@@ -96,10 +94,6 @@ impl TranscriptView {
             self.select_mode = Some(mode);
             return;
         };
-        if self.dot_focus.is_some() && cursor.key != next.key {
-            return;
-        }
-
         if let Some(mark) = &mut mode.mark {
             mark.active = next;
             mark.active_edges = None;
@@ -255,7 +249,7 @@ impl TranscriptView {
                     return target;
                 }
             }
-            if self.has_dot_focus() || (backward && index == 0) {
+            if backward && index == 0 {
                 break;
             }
             if backward {
@@ -290,7 +284,7 @@ impl TranscriptView {
             loop {
                 let next =
                     self.move_selection_endpoint(cells, edge, key, /*preferred_column*/ None)?;
-                if next == edge || (self.has_dot_focus() && next.key != cursor.key) {
+                if next == edge {
                     return Some(cursor);
                 }
                 // Hidden entries and disclosure controls have no source lines.
@@ -340,12 +334,7 @@ impl TranscriptView {
         cells: &[Arc<dyn HistoryCell>],
         end: bool,
     ) -> Option<Anchor> {
-        let mut entries = if let Some(focus) = &self.dot_focus {
-            let index = focus.index_in(cells)?;
-            index..index + 1
-        } else {
-            0..cells.len() + usize::from(self.layout(cells, cells.len()).is_some())
-        };
+        let mut entries = 0..cells.len() + usize::from(self.layout(cells, cells.len()).is_some());
         while let Some(index) = if end {
             entries.next_back()
         } else {

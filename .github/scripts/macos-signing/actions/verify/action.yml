@@ -40,34 +40,6 @@ runs:
           *) echo "Unknown verification stage: $ARTIFACT" >&2; exit 1 ;;
         esac
 
-    - name: Verify signed voice runtime
-      if: inputs.artifact == 'binaries' && inputs.bundle == 'primary'
-      shell: bash
-      env:
-        TARGET: ${{ inputs.target }}
-      run: |
-        set -euo pipefail
-        root="${RUNNER_TEMP}/signed-voice/${TARGET}"
-        mkdir -p "$root"
-        tar -xzf "${RUNNER_TEMP}/signed-voice/signed-voice-${TARGET}.tar.gz" -C "$root"
-        case "$TARGET" in
-          aarch64-apple-darwin) arch=arm64 ;;
-          x86_64-apple-darwin) arch=x86_64 ;;
-          *) exit 1 ;;
-        esac
-        PYTHONPATH="${GITHUB_WORKSPACE}/third_party/voice" python3 - "$root/runtime" "$TARGET" <<'PY'
-        from pathlib import Path
-        import sys
-        from package_runtime import runtime_files
-        runtime_files(Path(sys.argv[1]).resolve(strict=True), sys.argv[2], public_release=True)
-        PY
-        while IFS= read -r -d '' binary; do
-          lipo "$binary" -verify_arch "$arch"
-          codesign --verify --strict --verbose=2 "$binary"
-        done < <(find "$root/runtime" -name '*.dylib' -type f -print0)
-        lipo "$root/codex-voice-host" -verify_arch "$arch"
-        codesign --verify --strict --verbose=2 "$root/codex-voice-host"
-
     - name: Verify signed macOS binaries
       if: inputs.artifact == 'binaries'
       shell: bash

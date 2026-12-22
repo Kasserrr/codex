@@ -813,8 +813,6 @@ async fn scrollback_cycles_saved_side_chats_after_resume() -> Result<()> {
         .await?;
     drain_app_events(&mut app, &mut tui, &mut server, &mut events).await?;
 
-    app.config.features.enable(Feature::TuiDots)?;
-    app.threads.dots.memberships.insert(parent, "room".into());
     let unarchive = || {
         AppServerEvent::ServerNotification(Box::new(ServerNotification::ThreadUnarchived(
             codex_app_server_protocol::ThreadUnarchivedNotification {
@@ -827,7 +825,6 @@ async fn scrollback_cycles_saved_side_chats_after_resume() -> Result<()> {
     app.refresh_saved_chats(&server, parent);
     let stale = app.sidebar().unwrap().discovery.request().unwrap();
     boxed_future!(app.handle_tui_event(&mut tui, &mut server, cycle.clone())).await?;
-    assert!(app.chat_widget.opening_dot.is_none());
     assert_eq!(app.sidebar().unwrap().discovery.request(), Some(stale));
     assert_eq!(app.current_displayed_thread_id(), Some(parent));
     app.bind_test_backend(crate::backend_id::BackendId::new());
@@ -928,18 +925,6 @@ async fn scrollback_cycles_saved_side_chats_after_resume() -> Result<()> {
     })
     .await?;
     boxed_future!(app.handle_tui_event(&mut tui, &mut server, cycle.clone())).await?;
-    let id = app
-        .chat_widget
-        .opening_dot
-        .as_ref()
-        .expect("cycle to Dot")
-        .generation;
-    boxed_future!(app.handle_dot(
-        &mut tui,
-        &mut server,
-        crate::dot::Event::Loaded(id, Ok(None))
-    ))
-    .await?;
     assert_eq!(app.current_displayed_thread_id(), Some(parent));
     drain_app_events(&mut app, &mut tui, &mut server, &mut events).await?;
     assert_eq!(app.chat_widget.composer_text_with_pending(), draft);

@@ -2,8 +2,8 @@
 //! View changes hide it temporarily; non-startup content dismisses it until a new thread.
 
 use super::*;
-use crate::empty_state_animation::ComposerState;
-use crate::empty_state_animation::is_startup_cell;
+use crate::empty_state::ComposerState;
+use crate::empty_state::is_startup_cell;
 use crate::history_cell::HistoryRenderMode;
 
 impl App {
@@ -13,14 +13,13 @@ impl App {
             .iter()
             .all(|cell| is_startup_cell(cell.as_ref()))
         {
-            self.chat_widget
-                .empty_state_animation
-                .borrow_mut()
-                .dismiss();
+            self.chat_widget.first_screen_eligible.set(false);
         }
         let composer = self.ordinary_composer()?;
-        let animation = self.chat_widget.empty_state_animation.borrow();
-        animation.is_eligible().then_some(composer)
+        self.chat_widget
+            .first_screen_eligible
+            .get()
+            .then_some(composer)
     }
 
     pub(super) fn ordinary_composer(&self) -> Option<ComposerState> {

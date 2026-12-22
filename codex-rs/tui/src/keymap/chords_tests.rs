@@ -73,11 +73,9 @@ fn conversation_only_reserves_standalone_keys_copy_and_quit_shortcuts() {
 #[test]
 fn conversation_only_prefixes_cannot_silently_replace_existing_shortcuts() {
     let mut config = TuiKeymap::default();
-    for (prefix, action) in [("f7", "composer.undo"), ("f8", "chat.toggle_voice")] {
-        config.global.hide_all_sidebars = Some(binding(&format!("{prefix} o")));
-        let error = RuntimeKeymap::for_session(&config, /*workspace*/ true).unwrap_err();
-        assert!(error.contains(action), "{error}");
-    }
+    config.global.hide_all_sidebars = Some(binding("f7 o"));
+    let error = RuntimeKeymap::for_session(&config, /*workspace*/ true).unwrap_err();
+    assert!(error.contains("composer.undo"), "{error}");
     // A captured literal Ctrl-X chord can coexist with named leader shortcuts.
     config.global.hide_all_sidebars = Some(bindings(&["leader o", "ctrl-x 9", "f7 o"]));
     config.composer.undo = Some(binding("f10"));

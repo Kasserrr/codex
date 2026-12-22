@@ -225,9 +225,13 @@ pub struct TuiChatKeymap {
     pub scroll_down: Option<KeybindingsSpec>,
     /// Open saved prompts and slash commands.
     pub open_presets: Option<KeybindingsSpec>,
-    /// Start or stop a voice conversation.
+    /// Deprecated: ignored.
+    #[serde(skip_serializing)]
+    #[schemars(skip)]
     pub toggle_voice: Option<KeybindingsSpec>,
-    /// Toggle the microphone in an active voice conversation.
+    /// Deprecated: ignored.
+    #[serde(skip_serializing)]
+    #[schemars(skip)]
     pub toggle_voice_mute: Option<KeybindingsSpec>,
     /// Interrupt the active turn.
     pub interrupt_turn: Option<KeybindingsSpec>,

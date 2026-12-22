@@ -88,8 +88,6 @@ pub(super) struct OverviewThreads {
     pub(super) hidden_threads: HashSet<ThreadId>,
     /// Hide pending archives; retain their outcomes if shutdown beats event dispatch.
     pub(super) pending_archives: HashMap<ThreadKey, PendingArchive>,
-    /// Either the UI or archive cleanup can submit the stop for the current call.
-    pub(super) voice_stop: Option<ThreadId>,
     pub(super) unread: HashSet<ThreadId>,
     pub(super) last_messages: HashMap<ThreadId, String>,
     pub(super) usage: HashMap<ThreadId, super::agents_overview_usage::AgentsOverviewUsage>,
@@ -193,7 +191,7 @@ impl OverviewThreads {
     ) -> (&mut PendingArchive, oneshot::Sender<ArchiveOutcome>) {
         let (sender, outcome) = oneshot::channel();
         let archive = PendingArchive {
-            // Composer archives go straight to the worker. Command Center also checks before voice teardown.
+            // Composer archives go straight to the worker. Command Center verifies the login first.
             preflight_by: tokio::time::Instant::now(),
             unchecked_primary: None,
             targets,
@@ -381,7 +379,6 @@ impl App {
     }
 
     pub(super) fn open_agents_overview(&mut self, app_server: &AppServerSession) {
-        self.discover_dot_for_agents(app_server);
         let dock = self.local_settings.workspace_enabled(&self.config);
         let overview = &mut self.agents_overview;
         overview.refresh_workspace_groups();
@@ -1000,11 +997,6 @@ impl App {
             }
         }
 
-        let voice_owner = self.voice_owner_thread_id().map(|id| id.to_string());
-        let voice_session = threads
-            .iter()
-            .find(|thread| Some(&thread.id) == voice_owner.as_ref())
-            .map(|thread| &thread.session_id);
         let mut roots = threads
             .iter()
             .filter(|thread| thread.parent_thread_id.is_none())
@@ -1038,7 +1030,6 @@ impl App {
                     .get(&key.backend_id)
                     .is_some_and(|pins| pins.ids(self, key.backend_id).any(|id| *id == thread_id))
                 || has_draft
-                || voice_session == Some(&root.session_id)
                 || children.contains_key(&root.id)
                 || self.side_thread_for_parent(thread_id).is_some();
             if !visible || overview.hidden_threads.contains(&thread_id) {
@@ -1074,7 +1065,6 @@ impl App {
                 thread_id,
                 group,
                 is_current: self.root_thread_id() == Some(thread_id),
-                has_voice: voice_session == Some(&root.session_id),
             });
         }
 
@@ -1090,22 +1080,6 @@ impl App {
             self.keymap.clone(),
             Arc::clone(&self.agents_overview.view_state),
         );
-        if self.config.features.enabled(Feature::TuiDots) {
-            let dots = self.threads.dots.rows();
-            if self.chat_widget.has_chatgpt_account() {
-                view.dot_notice = match self.threads.dots.directory.discovery {
-                    super::dots::Discovery::Loading(_) if dots.is_empty() => {
-                        Some("◌ Loading Dots…")
-                    }
-                    super::dots::Discovery::Failed if dots.is_empty() => Some("Couldn’t load Dots"),
-                    super::dots::Discovery::Failed => Some("Couldn’t refresh Dots"),
-                    super::dots::Discovery::Idle
-                    | super::dots::Discovery::Loading(_)
-                    | super::dots::Discovery::Loaded(_) => None,
-                };
-            }
-            view.set_dot_rows(dots, self.overview_selected_index());
-        }
         for (rank, &id) in pins
             .iter()
             .flat_map(|(&owner, pins)| pins.ids(self, owner))
@@ -1121,7 +1095,6 @@ impl App {
         view.can_return_to_chat =
             self.pending_startup_thread_start || self.current_displayed_thread_id().is_some();
         view.can_return_to_chat &= !self.archive_blocks_chat();
-        view.can_return_to_chat |= self.chat_widget.dot_room.is_some();
         view.pin_action_pending = self.agents_overview.pending_pin_change.is_some();
         view.select_first_ranked_match(selected_thread_id);
         // A covered dock may not paint again after a refresh. Include the final pin order.
@@ -1599,7 +1572,6 @@ impl App {
                 if previous_running_thread_ids.is_empty()
                     && thread_id != root_thread_id
                     && !self.threads.side_threads.contains_key(&thread_id)
-                    && self.voice_owner_thread_id() != Some(thread_id)
                     && Some(thread_id) != previous_displayed_thread_id
                     && !self
                         .threads

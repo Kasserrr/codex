@@ -39,8 +39,6 @@ Use `/archive` to archive the current session.
 When worktree support is available, use `/worktree` to start or continue a conversation in a separate Git worktree.
 Use `codex --worktree` to start a thread in a worktree directly from the shell.
 Coming back to a conversation? Use `/recap` to summarize it.
-When voice is available, use `/voice` to start or stop a voice conversation.
-When voice is available, use `/voice settings` to choose which voice Codex uses in voice mode.
 When goals are enabled, use `/goal` to set or inspect the objective for a long-running task.
 Use `/agents` to open the agent command center.
 Use {key:global.open_agents} to open the agent command center.

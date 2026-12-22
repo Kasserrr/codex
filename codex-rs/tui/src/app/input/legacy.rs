@@ -14,19 +14,6 @@ impl App {
         self.finish_key_action(tui, app_server, action)
     }
 
-    pub(in crate::app) async fn handle_shared_app_keymap_action(
-        &mut self,
-        tui: &mut tui::Tui,
-        app_server: &mut AppServerSession,
-        key: KeyEvent,
-    ) -> bool {
-        let Some(action) = self.dispatch_shared_key(tui, app_server, key) else {
-            return false;
-        };
-        self.finish_key_action(tui, app_server, action).await;
-        true
-    }
-
     async fn finish_key_action(
         &mut self,
         tui: &mut tui::Tui,

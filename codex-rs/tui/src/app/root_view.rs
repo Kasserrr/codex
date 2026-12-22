@@ -136,7 +136,6 @@ impl App {
         let view = self.thread_views.get(key);
         let retainable = self.pending_thread_switch_resets == 0
             && !self.reconnect.offline
-            && self.voice_owner_thread_id().is_none()
             && !self.chat_widget.fork_in_progress
             && view
                 .is_some_and(|view| view.chat_widget.has_retainable_thread(id) && view.can_park());
@@ -173,7 +172,6 @@ impl App {
         let same_backend = self.selected_backend_id() == key.backend_id;
         if self.thread_views.current_key() == Some(key)
             || (same_backend && self.reconnect.offline)
-            || self.voice_owner_thread_id().is_some()
             || self.windows_sandbox_blocks_thread_switch()
             || self.pending_thread_switch_resets != 0
             || overview.blocks_open(&key.thread_id)

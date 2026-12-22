@@ -110,7 +110,6 @@ impl std::fmt::Debug for TerminalHyperlink {
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 enum DestinationKind {
     Agent(codex_protocol::ThreadId),
-    DotExchange,
     Web,
     /// A generated visualization, validated workspace artifact, or locally viewed image.
     TrustedFile,
@@ -148,9 +147,6 @@ impl ReaderLink {
     }
 }
 
-/// An existing, inert source file proven to remain inside its session workspace.
-pub(crate) struct TrustedWorkspaceFile(Url);
-
 pub(crate) const SAFE_WORKSPACE_EXTENSIONS: &[&str] = &[
     "rs", "go", "c", "cc", "cpp", "h", "hpp", "java", "kt", "swift", "toml", "json", "yaml", "yml",
     "md", "txt", "css",
@@ -184,40 +180,6 @@ pub(crate) fn file_url(path: &Path) -> Option<Url> {
     PathUri::for_file_link(path).map(|uri| uri.to_url())
 }
 
-impl TrustedWorkspaceFile {
-    pub(crate) fn validate(workspace: &Path, candidate: &str) -> Option<Self> {
-        if candidate.is_empty()
-            || candidate.len() > 512
-            || candidate.contains(':')
-            || candidate.chars().any(char::is_control)
-        {
-            return None;
-        }
-        let normalized = candidate.replace('\\', "/");
-        let path = Path::new(&normalized);
-        if path.is_absolute()
-            || normalized
-                .split('/')
-                .any(|part| part.is_empty() || part.starts_with('.'))
-            || !SAFE_WORKSPACE_EXTENSIONS.contains(&path.extension()?.to_str()?)
-        {
-            return None;
-        }
-        let workspace = workspace.canonicalize().ok()?;
-        let target = workspace.join(path).canonicalize().ok()?;
-        let relative = target.strip_prefix(&workspace).ok()?;
-        if !target.metadata().ok()?.is_file()
-            || target.extension() != path.extension()
-            || relative
-                .iter()
-                .any(|part| part.to_string_lossy().starts_with('.'))
-        {
-            return None;
-        }
-        Url::from_file_path(target).ok().map(Self)
-    }
-}
-
 impl TerminalHyperlink {
     pub(crate) fn same_occurrence(&self, other: &Self) -> bool {
         Arc::ptr_eq(&self.source.id, &other.source.id)
@@ -236,7 +198,7 @@ impl TerminalHyperlink {
 
     pub(crate) fn retarget_to_trusted_file(&mut self, destination: &Url) {
         // General Markdown never promotes file URLs. Only generated visualization links use this
-        // path; spoken workspace artifacts require a separately validated capability.
+        // path.
         debug_assert_eq!(destination.scheme(), "file");
         self.destination = destination.to_string();
         self.destination_kind = DestinationKind::TrustedFile;
@@ -272,18 +234,6 @@ impl TerminalHyperlink {
             destination_kind: DestinationKind::TrustedFile,
             source: LinkSource::default(),
         })
-    }
-
-    pub(crate) fn trusted_workspace_file(
-        columns: Range<usize>,
-        file: TrustedWorkspaceFile,
-    ) -> Self {
-        Self {
-            columns,
-            destination: file.0.to_string(),
-            destination_kind: DestinationKind::TrustedFile,
-            source: LinkSource::default(),
-        }
     }
 
     pub(crate) fn agent(columns: Range<usize>, id: codex_protocol::ThreadId) -> Self {
@@ -337,7 +287,6 @@ impl TerminalHyperlink {
         match self.destination_kind {
             DestinationKind::Document(_) if self.destination.ends_with('/') => None,
             DestinationKind::TrustedFile | DestinationKind::Agent(_) => None,
-            DestinationKind::DotExchange => None,
             DestinationKind::Document(_) | DestinationKind::Web => {
                 self.reader_destination(/*documents*/ true)
             }
@@ -345,28 +294,15 @@ impl TerminalHyperlink {
     }
 
     pub(crate) fn interaction_destination(&self) -> Option<String> {
-        if self.destination_kind == DestinationKind::DotExchange {
-            return Some(self.destination.clone());
-        }
         if crate::thread_links::thread_id(&self.destination).is_some() {
             return Some(self.destination.clone());
         }
         self.terminal_destination()
     }
 
-    pub(crate) fn dot_exchange(columns: Range<usize>, message: &str) -> Self {
-        Self {
-            columns,
-            destination: format!("codex-dot-replies:{message}"),
-            destination_kind: DestinationKind::DotExchange,
-            source: LinkSource::default(),
-        }
-    }
-
     pub(crate) fn terminal_destination(&self) -> Option<String> {
         match self.destination_kind {
             DestinationKind::Document(_) | DestinationKind::Agent(_) => None,
-            DestinationKind::DotExchange => None,
             DestinationKind::Web => web_destination(&self.destination),
             DestinationKind::TrustedFile => trusted_file_destination(&self.destination),
         }
@@ -1678,64 +1614,5 @@ mod tests {
             ))]
         );
         assert_eq!(osc8_hyperlink(file_url.as_str(), "view"), "view");
-    }
-
-    #[test]
-    fn trusted_workspace_files_require_confined_regular_inert_sources() {
-        let workspace = tempfile::tempdir().expect("workspace");
-        let source_directory = workspace.path().join("src");
-        std::fs::create_dir(&source_directory).expect("source directory");
-        std::fs::write(source_directory.join("safe.rs"), "fn safe() {}").expect("source");
-        std::fs::write(source_directory.join("run.py"), "print('no')").expect("script");
-        std::fs::write(source_directory.join(".hidden.rs"), "hidden").expect("hidden");
-        std::fs::create_dir(source_directory.join("directory.rs")).expect("directory");
-
-        let file = TrustedWorkspaceFile::validate(workspace.path(), "src/safe.rs")
-            .expect("workspace source should be trusted");
-        let windows_file = TrustedWorkspaceFile::validate(workspace.path(), "src\\safe.rs")
-            .expect("relative Windows separators should be trusted");
-        assert_eq!(file.0, windows_file.0);
-        let link = TerminalHyperlink::trusted_workspace_file(/*columns*/ 0..11, file);
-        assert!(link.destination.starts_with("file://"));
-        assert_eq!(osc8_hyperlink(&link.destination, "safe.rs"), "safe.rs");
-
-        for candidate in [
-            "../safe.rs",
-            "src/../src/safe.rs",
-            "/src/safe.rs",
-            "src\\\\safe.rs",
-            "src\\..\\safe.rs",
-            "\\src\\safe.rs",
-            "\\\\server\\share\\safe.rs",
-            "C:\\src\\safe.rs",
-            "file://src/safe.rs",
-            "src/safe.rs\u{7}",
-            "src/.hidden.rs",
-            "src/missing.rs",
-            "src/directory.rs",
-            "src/run.py",
-        ] {
-            assert!(
-                TrustedWorkspaceFile::validate(workspace.path(), candidate).is_none(),
-                "unsafe artifact was accepted: {candidate}"
-            );
-        }
-
-        #[cfg(unix)]
-        {
-            let outside = tempfile::tempdir().expect("outside directory");
-            let outside_file = outside.path().join("outside.rs");
-            std::fs::write(&outside_file, "outside").expect("outside source");
-            std::os::unix::fs::symlink(&outside_file, source_directory.join("escape.rs"))
-                .expect("escape symlink");
-            std::os::unix::fs::symlink(
-                source_directory.join("run.py"),
-                source_directory.join("disguised.rs"),
-            )
-            .expect("disguised script symlink");
-            for candidate in ["src/escape.rs", "src/disguised.rs"] {
-                assert!(TrustedWorkspaceFile::validate(workspace.path(), candidate).is_none());
-            }
-        }
     }
 }

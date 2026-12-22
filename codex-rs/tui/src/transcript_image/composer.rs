@@ -20,7 +20,7 @@ use super::local::ImageFile;
 use crate::bottom_pane::LocalImageAttachment;
 use crate::bottom_pane::TextArea;
 use crate::image_decode::Preview;
-use crate::pets::ImageProtocol;
+use crate::image_protocol::ImageProtocol;
 use crate::tui::FrameRequester;
 
 // Six columns by three rows is square with typical 8 × 16 pixel cells.

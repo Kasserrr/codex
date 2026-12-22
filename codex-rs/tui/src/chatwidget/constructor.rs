@@ -37,35 +37,6 @@ impl ChatWidget {
         self.run_commit_tick_with_scope(CommitTickScope::Replay);
     }
 
-    pub(crate) fn set_dot_typing(&mut self, label: Option<&crate::dot::typing::Label>) {
-        use crate::dot::cell::TypingIndicator;
-
-        if self.dot_typing.as_ref().map(|indicator| &indicator.label) == label {
-            return;
-        }
-        self.dot_typing = label.map(|label| TypingIndicator {
-            label: label.clone(),
-            started_at: self
-                .dot_typing
-                .as_ref()
-                .map_or_else(tokio::time::Instant::now, |i| i.started_at),
-            motion: crate::motion::MotionMode::from_animations_enabled(
-                self.local_settings.tui.animations && self.local_settings.tui.effects.progress,
-            ),
-            frames: self.frame_requester.clone(),
-        });
-        self.request_redraw();
-    }
-    pub(crate) fn new_for_dot(init: ChatWidgetInit, room: String, name: &str) -> Self {
-        let mut widget = Self::new_with_app_event(init);
-        widget.dot_room = Some(room);
-        widget.sync_image_paste_enabled();
-        widget.thread_name = Some(normalize_thread_name(name).unwrap_or_else(|| "Your Dot".into()));
-        widget.sync_context_window_visibility();
-        widget.refresh_status_surfaces();
-        widget.transcript.active_cell = None;
-        widget
-    }
     pub(crate) fn new_with_app_event(common: ChatWidgetInit) -> Self {
         let mut widget = Self::new_with_op_target(common, CodexOpTarget::AppEvent);
         widget.bottom_pane.enable_agents_navigation();
@@ -128,7 +99,6 @@ impl ChatWidget {
             settings: fallback_default,
         };
 
-        let empty_state_animation = crate::empty_state_animation::EmptyStateAnimation::default();
         let header = Self::placeholder_session_header_cell(&config);
         let active_cell = Some(header);
 
@@ -159,14 +129,10 @@ impl ChatWidget {
             .as_ref()
             .map(|keymap| keymap.chat.clone())
             .unwrap_or_else(|| default_keymap.chat.clone());
-        let pet_http_client = codex_http_client::RouteAwareClientPool::new(
-            config.http_client_factory(),
-            codex_http_client::ClientRouteClass::Other,
-        );
         let config_panel_tui = local_settings.tui.clone();
         let mut widget = Self {
             model_welcome: (!is_first_run).then(crate::app::ModelWelcome::default),
-            empty_state_animation: std::cell::RefCell::new(empty_state_animation),
+            first_screen_eligible: std::cell::Cell::new(false),
             daybreak_enabled: false,
             app_event_tx: app_event_tx.clone(),
             frame_requester: frame_requester.clone(),
@@ -258,7 +224,6 @@ impl ChatWidget {
             security_setup_presented: false,
             security_setup_identity: None,
             security_setup_dismissed: false,
-            year_recap: None,
             automatic_model_switch_state: backend_banners::AutomaticModelSwitchState::default(),
             backend_banner_notice_model: None,
             luna_reserve_notice_account_id: None,
@@ -284,8 +249,7 @@ impl ChatWidget {
             turn_lifecycle: TurnLifecycleState::new(prevent_idle_sleep),
             safety_recourse: None,
             pending_safety_rewrite: None,
-            realtime_conversation: RealtimeConversationUiState::default(),
-            realtime_conversation_available_for_thread: false,
+            delegated_turns: Default::default(),
             safety_buffering: SafetyBufferingState::default(),
             task_complete_pending: false,
             unified_exec_processes: Vec::new(),
@@ -313,27 +277,14 @@ impl ChatWidget {
             status_state: StatusState::default(),
             review: ReviewState::default(),
             active_hook_cell: None,
-            pet_http_client,
-            ambient_pet: None,
-            configured_pet_load_generation: None,
-            pet_picker_preview_state: crate::pets::PetPickerPreviewState::default(),
-            pet_picker_preview_pet: None,
-            pet_picker_preview_request_id: None,
-            pet_picker_preview_image_visible: std::cell::Cell::new(/*value*/ false),
-            pet_selection_load_request_id: None,
             #[cfg(test)]
-            pet_image_support_override: None,
+            image_support_override: None,
             thread_id: None,
             pending_cloud_thread: None,
             cloud_task_login: Default::default(),
             thread_name: None,
             thread_rename_block_message: None,
             active_side_conversation: false,
-            opening_dot: None,
-            dot_room: None,
-            dot_typing: None,
-            dot_retry_draft: None,
-            dot_reply: None,
             blocks_direct_input: false,
             read_only_thread: None,
             read_only_history: false,
@@ -431,13 +382,6 @@ impl ChatWidget {
         widget.sync_worktrees_enabled();
         widget.sync_plugins_command_enabled();
         widget.sync_goal_command_enabled();
-        widget.sync_pets_enabled();
-        widget
-            .bottom_pane
-            .set_dot_command_enabled(widget.config.features.enabled(Feature::TuiDots));
-        widget
-            .bottom_pane
-            .set_voice_command_enabled(/*enabled*/ false);
         widget.sync_mentions_v2_enabled();
         widget.update_collaboration_mode_indicator();
 

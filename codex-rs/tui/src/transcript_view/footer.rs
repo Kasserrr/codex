@@ -62,12 +62,6 @@ impl TranscriptView {
                 focus: TranscriptFocus::Keyboard,
             });
         }
-        if !self.select_mode.is_some_and(|mode| mode.yank.is_some())
-            && let Some(footer) = self.dot_footer(width)
-        {
-            return Some(footer);
-        }
-
         if let Some(mode) = self.select_mode {
             let hints = if self.is_yanking_history() {
                 [

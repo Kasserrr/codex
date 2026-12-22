@@ -40,7 +40,6 @@ use crate::config_update::RemoteProjectTrust;
 use crate::config_update::format_config_error;
 use crate::config_update::replace_config_value;
 use crate::config_update::write_trusted_project;
-use crate::empty_state_animation::Presentation;
 use crate::key_hint::KeyBindingListExt;
 use crate::legacy_core::config::Config;
 use crate::onboarding::auth::AuthModeWidget;
@@ -155,11 +154,10 @@ impl OnboardingScreen {
             .map(|project| project.trust_key.clone());
         let auth_config = config.auth_config();
         let mut steps: Vec<Step> = Vec::new();
-        steps.push(Step::Welcome(WelcomeWidget::new(
-            !matches!(login_status, LoginStatus::NotAuthenticated),
-            tui.frame_requester(),
-            local_settings.tui.animations && local_settings.tui.effects.welcome,
-        )));
+        steps.push(Step::Welcome(WelcomeWidget::new(!matches!(
+            login_status,
+            LoginStatus::NotAuthenticated
+        ))));
         #[cfg(target_os = "windows")]
         let show_windows_create_sandbox_hint = if show_trust_screen
             && remote_project_trust.is_none()
@@ -401,13 +399,6 @@ impl KeyboardHandler for OnboardingScreen {
             }
             self.is_done = true;
         } else {
-            if let Some(Step::Welcome(widget)) = self
-                .steps
-                .iter_mut()
-                .find(|step| matches!(step, Step::Welcome(_)))
-            {
-                widget.handle_key_event(key_event);
-            }
             if let Some(active_step) = self.current_steps_mut().into_iter().last() {
                 active_step.handle_key_event(key_event);
             }
@@ -453,18 +444,11 @@ fn suppress_quit_while_typing(key_event: KeyEvent, text_entry_context: TextEntry
 impl WidgetRef for &OnboardingScreen {
     fn render_ref(&self, area: Rect, buf: &mut Buffer) {
         let suppress_animations = self.should_suppress_animations();
-        let logo_presentation = if suppress_animations {
-            Presentation::Hidden
-        } else if self.text_entry_context().active {
-            Presentation::Faded
-        } else {
-            Presentation::Animated
-        };
         for step in self.current_steps() {
             match step {
-                Step::Welcome(widget) => widget.set_presentation(logo_presentation),
                 Step::Auth(widget) => widget.set_animations_suppressed(suppress_animations),
-                Step::TrustDirectory(_)
+                Step::Welcome(_)
+                | Step::TrustDirectory(_)
                 | Step::GovCloudGuidance { .. }
                 | Step::GatewayDevice(_) => {}
             }
@@ -513,9 +497,6 @@ impl WidgetRef for &OnboardingScreen {
             }
             let scratch_area = Rect::new(0, 0, width, max_h);
             let mut scratch = Buffer::empty(scratch_area);
-            if let Step::Welcome(widget) = step {
-                widget.update_layout_area(scratch_area);
-            }
             step.render_ref(scratch_area, &mut scratch);
             let h = used_rows(&scratch, width, max_h).min(max_h);
             if h > 0 {
@@ -537,8 +518,7 @@ impl WidgetRef for &OnboardingScreen {
 impl KeyboardHandler for Step {
     fn handle_key_event(&mut self, key_event: KeyEvent) {
         match self {
-            Step::GatewayDevice(_) => {}
-            Step::Welcome(widget) => widget.handle_key_event(key_event),
+            Step::Welcome(_) | Step::GatewayDevice(_) => {}
             Step::Auth(widget) => widget.handle_key_event(key_event),
             Step::TrustDirectory(widget) => widget.handle_key_event(key_event),
             Step::GovCloudGuidance {
@@ -838,11 +818,6 @@ async fn run_onboarding_screen_inner(
                                     *widget.error.write().unwrap_or_else(std::sync::PoisonError::into_inner) = Some(message);
                                 }
                                 pending_copy = None;
-                            }
-                            for step in &onboarding_screen.steps {
-                                if let Step::Welcome(widget) = step {
-                                    widget.handle_draw_event(&event, tui.is_terminal_focused());
-                                }
                             }
                             if !did_full_clear_after_success
                                 && onboarding_screen.steps.iter().any(|step| {

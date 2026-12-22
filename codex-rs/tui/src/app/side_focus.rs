@@ -511,7 +511,6 @@ impl App {
             self.chat_widget.add_error_message(err.to_string());
         } else if hide_all && !self.sidebar_has_focus() {
             // A blocked parent switch can leave a side chat or agent focused.
-            self.transcript_view.end_dot_navigation();
             if self.agents_overview.workspace.is_open() {
                 self.close_command_center(tui, app_server).await;
             } else if leaves_transcript {
@@ -590,9 +589,6 @@ impl App {
                     start != 0
                         && !draft.text()[..start].ends_with(char::is_whitespace)
                         && !draft.text_element_ranges().any(|range| range.end == start)
-                }
-                KeyCode::Char('+') => {
-                    !self.chat_widget.composer_is_empty() || self.latest_reaction_target().is_none()
                 }
                 _ => true,
             }

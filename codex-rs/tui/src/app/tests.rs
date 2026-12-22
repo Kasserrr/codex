@@ -93,9 +93,6 @@ mod history_hydration_tests;
 mod permission_shortcuts_tests;
 mod plugin_catalog;
 mod rate_limits;
-mod realtime_handoff_e2e;
-mod realtime_requests;
-mod realtime_start;
 #[path = "tests/reasoning_resume_tests.rs"]
 mod reasoning_resume_tests;
 #[path = "tests/recap_generation_tests.rs"]
@@ -739,37 +736,6 @@ async fn enqueue_primary_thread_session_replays_buffered_approval_after_attach()
     };
     *request_id = AppServerRequestId::Integer(2);
     params.thread_id = background_thread_id.to_string();
-    let buffered = super::app_server_requests::BufferedServerRequest::new(
-        background_request.clone(),
-        &app_server.request_handle(),
-    );
-    app.threads
-        .pending_app_server_requests
-        .note_buffered_request(&buffered);
-    app.enqueue_thread_request(background_thread_id, background_request.clone())
-        .await?;
-
-    crate::chatwidget::activate_voice_for_thread(&mut app.chat_widget, thread_id);
-    let mut tui = crate::tui::test_support::make_test_tui()?;
-    app.replace_chat_widget_with_app_server_thread(
-        &mut tui,
-        AppServerStartedThread {
-            session: test_thread_session(ThreadId::new(), app.config.cwd.to_path_buf()),
-            turns: Vec::new(),
-            blocks_direct_input: false,
-            task_tools_available: false,
-        },
-        session_lifecycle::ThreadAttachPresentation::SessionLineage,
-        /*initial_user_message*/ None,
-    )
-    .await?;
-    Box::pin(app.select_agent_thread(&mut tui, &mut app_server, thread_id)).await?;
-
-    assert!(
-        !app.threads
-            .pending_app_server_requests
-            .contains_server_request(&background_request)
-    );
     let buffered = super::app_server_requests::BufferedServerRequest::new(
         background_request.clone(),
         &app_server.request_handle(),
@@ -4895,8 +4861,10 @@ async fn handle_start_side_seeds_navigation_before_thread_started() -> Result<()
             let image_path = app.config.codex_home.join("divider.png");
             image::RgbaImage::from_pixel(8, 16, image::Rgba([80, 30, 20, 255]))
                 .save(&image_path)?;
-            app.chat_widget.set_pet_image_support_for_tests(
-                crate::pets::PetImageSupport::Supported(crate::pets::ImageProtocol::Kitty),
+            app.chat_widget.set_image_support_for_tests(
+                crate::image_protocol::ImageSupport::Supported(
+                    crate::image_protocol::ImageProtocol::Kitty,
+                ),
             );
             app.transcript_cells
                 .push(Arc::new(crate::test_support::image_generation_cell(
@@ -9153,9 +9121,7 @@ async fn make_test_app() -> Box<App> {
         statusline_picker: None,
         statusline_metrics: Default::default(),
         provider_writes: HashMap::new(),
-        realtime_call_client: Arc::default(),
         feature_write_lock: Arc::default(),
-        voice_settings_pending: false,
         config_notification_test_generation: 0,
         config_notification_test_pending: None,
         model_catalog: chat_widget.model_catalog(),
@@ -9213,7 +9179,6 @@ async fn make_test_app() -> Box<App> {
         pending_shutdown_exit_thread_id: None,
         windows_sandbox: WindowsSandboxState::default(),
         threads: Default::default(),
-        background_voice: None,
         cloud_title_shutdown: Default::default(),
         backend_registry: Default::default(),
         agents_overview: Default::default(),
@@ -9265,9 +9230,7 @@ pub(super) async fn make_test_app_with_channels() -> (
             statusline_picker: None,
             statusline_metrics: Default::default(),
             provider_writes: HashMap::new(),
-            realtime_call_client: Arc::default(),
             feature_write_lock: Arc::default(),
-            voice_settings_pending: false,
             config_notification_test_generation: 0,
             config_notification_test_pending: None,
             model_catalog: chat_widget.model_catalog(),
@@ -9325,7 +9288,6 @@ pub(super) async fn make_test_app_with_channels() -> (
             pending_shutdown_exit_thread_id: None,
             windows_sandbox: WindowsSandboxState::default(),
             threads: Default::default(),
-            background_voice: None,
             cloud_title_shutdown: Default::default(),
             backend_registry: Default::default(),
             agents_overview: Default::default(),
@@ -9947,32 +9909,6 @@ async fn uncapped_resize_reflow_renders_all_cells_when_row_cap_absent() {
     assert_eq!(rendered.lines.len(), 39);
     assert_eq!(rendered_line_text(&rendered.lines[0]), "cell 0");
     assert_eq!(rendered_line_text(&rendered.lines[38]), "cell 19");
-}
-
-#[tokio::test]
-async fn resize_reflow_wraps_transcript_early_when_pet_is_enabled() {
-    let (mut app, _rx, _op_rx) = make_test_app_with_channels().await;
-    app.local_settings.tui.terminal_resize_reflow_max_rows = Some(0);
-    app.transcript_cells = vec![Arc::new(AgentMarkdownCell::new(
-        "alpha beta gamma delta epsilon zeta eta theta iota kappa lambda".to_string(),
-        Path::new("/tmp"),
-    ))];
-
-    let without_pet = app.render_transcript_lines_for_reflow(/*width*/ 40);
-    app.chat_widget
-        .set_pet_image_support_for_tests(crate::pets::PetImageSupport::Supported(
-            crate::pets::ImageProtocol::Kitty,
-        ));
-    app.chat_widget
-        .install_test_ambient_pet_for_tests(/*animations_enabled*/ false);
-    let width = app.chat_widget.history_wrap_width(/*width*/ 40);
-    assert!(width < 40);
-    let with_pet = app.render_transcript_lines_for_reflow(width);
-
-    assert!(
-        with_pet.lines.len() > without_pet.lines.len(),
-        "expected pet-enabled transcript reflow to wrap earlier"
-    );
 }
 
 #[tokio::test]

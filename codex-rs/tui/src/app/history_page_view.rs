@@ -13,9 +13,7 @@ impl App {
     ) -> Option<(&mut ThreadView, Option<&mut Overlay>)> {
         let key = self.thread_view_key(thread_id);
         let shown = self.thread_views.current_key() == Some(key);
-        let view = self
-            .thread_views
-            .get_including_voice_mut(key, &mut self.background_voice)?;
+        let view = self.thread_views.get_mut(key)?;
         Some((view, self.overlay.as_mut().filter(|_| shown)))
     }
 

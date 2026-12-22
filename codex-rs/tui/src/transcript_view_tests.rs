@@ -125,7 +125,6 @@ fn document_scroll_indicators_use_visible_rows_without_laying_out_the_tail() {
 #[test]
 fn consecutive_user_prompts_share_one_background_block() {
     use crate::history_cell::AgentMessageCell;
-    use crate::history_cell::new_spoken_user_prompt;
     use codex_protocol::user_input::TextElement;
 
     let cells: Vec<Arc<dyn HistoryCell>> = vec![
@@ -135,7 +134,6 @@ fn consecutive_user_prompts_share_one_background_block() {
             vec!["Assistant response".into()],
             /*is_first_line*/ true,
         )),
-        Arc::new(new_spoken_user_prompt(String::new())),
         Arc::new(new_user_prompt(
             "   ".into(),
             vec![TextElement::new((0..3).into(), Some("   ".into()))],
@@ -1561,75 +1559,6 @@ fn user_prompt_has_a_background_without_a_terminal_palette() {
             );
         },
     );
-}
-
-#[test]
-fn spoken_prompt_selection_keeps_its_surface_contrast() {
-    use crate::history_cell::new_spoken_user_prompt;
-    use crate::terminal_palette::rgb_color;
-    use ratatui::style::Color;
-    use ratatui::style::Modifier;
-
-    for (colors, foreground, background) in [
-        (None, (238, 238, 238), (68, 68, 68)),
-        (
-            Some(crate::terminal_probe::DefaultColors {
-                fg: (30, 30, 30),
-                bg: (255, 255, 255),
-            }),
-            (30, 30, 30),
-            (249, 249, 249),
-        ),
-        (
-            Some(crate::terminal_probe::DefaultColors {
-                fg: (238, 238, 238),
-                bg: (16, 16, 16),
-            }),
-            (238, 238, 238),
-            (54, 54, 54),
-        ),
-    ] {
-        crate::terminal_palette::with_test_default_colors(colors, || {
-            let cells: Vec<Arc<dyn HistoryCell>> =
-                vec![Arc::new(new_spoken_user_prompt("one\nnext".into()))];
-            for detailed in [false, true] {
-                let mut view = TranscriptView {
-                    detailed,
-                    ..TranscriptView::default()
-                };
-                let before = render(&mut view, &cells, /*width*/ 20, /*height*/ 5);
-                let rendered = text(&before);
-                let first = rendered
-                    .lines()
-                    .position(|row| row.contains("› one"))
-                    .unwrap() as u16;
-                let second = rendered
-                    .lines()
-                    .position(|row| row.contains("next"))
-                    .unwrap() as u16;
-                view.begin_selection(&cells, /*column*/ 2, first, /*clicks*/ 1);
-                view.extend_selection(/*column*/ 2, second);
-                let selected = render(&mut view, &cells, /*width*/ 20, /*height*/ 5);
-                let newline = &selected[(5, first)];
-                assert_eq!(
-                    (
-                        view.selected_text(&cells).as_deref(),
-                        selected[(0, first)].fg,
-                        newline.fg,
-                        newline.bg,
-                        newline.modifier.contains(Modifier::REVERSED),
-                    ),
-                    (
-                        Some("one\n"),
-                        Color::Red,
-                        rgb_color(foreground),
-                        rgb_color(background),
-                        true
-                    )
-                );
-            }
-        });
-    }
 }
 
 fn parked_screen(

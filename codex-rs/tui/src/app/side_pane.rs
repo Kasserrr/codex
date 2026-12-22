@@ -581,11 +581,11 @@ impl SidePaneLayout {
                 row.render(status_area, frame.buffer);
             }
         }
-        // Keep clicks on the same text when focus restores the composer and wraps around a pet.
+        // Keep clicks on the same text when focus restores the composer at the conversation width.
         let (cells, mut inset) = (&peer.transcript_cells, 0);
         if !watch_only && view.history.has_unloaded_history() {
             let (width, cap) = (widget.history_wrap_width(area.width), transcript.height);
-            if width < area.width && view.dot_content_height(cells, area.width, cap) < cap {
+            if width < area.width && view.content_height(cells, area.width, cap) < cap {
                 transcript.width = width;
             }
             let mut gap = bottom_pane::ComposerGap::default();

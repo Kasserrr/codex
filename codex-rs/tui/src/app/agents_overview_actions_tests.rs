@@ -262,7 +262,6 @@ async fn cloud_archive_preserves_attached_child_and_other_tasks() -> Result<()> 
     app.chat_widget
         .apply_external_edit("Keep child draft".into());
     let draft = app.chat_widget.capture_thread_input_state();
-    crate::chatwidget::activate_voice_for_thread(&mut app.chat_widget, child);
 
     app.confirm_agents_overview_action(parent, AgentsOverviewAction::Archive);
     insta::assert_snapshot!(render_bottom_popup(&app.chat_widget, /*width*/ 80), @"
@@ -334,7 +333,6 @@ async fn cloud_archive_preserves_attached_child_and_other_tasks() -> Result<()> 
         (Some(child), Some(child), Some(child))
     );
     assert_eq!(app.chat_widget.capture_thread_input_state(), draft);
-    assert_eq!(app.voice_owner_thread_id(), Some(child));
     if let Some(refresh) = app.agents_overview.refresh_task.take() {
         refresh.abort();
     }
@@ -965,77 +963,12 @@ async fn quit_during_cloud_login_waits_for_the_confirmed_archive() -> Result<()>
     let deadline = tokio::time::Instant::now() + Duration::from_secs(/*secs*/ 5);
     let reply = async {
         let command = commands.recv().await.unwrap();
-        // A second slow check is possible at dispatch, after the early voice guard.
+        // A slow check is still possible at dispatch.
         tokio::time::sleep(Duration::from_secs(/*secs*/ 8)).await;
         finish_cloud_archive(command, id);
     };
     let (warnings, ()) = tokio::join!(app.finish_pending_archives(deadline), reply);
     assert_eq!(warnings, Vec::<String>::new());
-    assert!(app.threads.overview.removed_threads.contains(&id));
-    Ok(())
-}
-
-#[tokio::test(start_paused = true)]
-async fn resume_all_lists_the_other_backend_while_cloud_waits_for_voice_reset() -> Result<()> {
-    let mut app = make_test_app().await;
-    // A remote app server without a directory override opens Resume on All.
-    let (other, mut other_calls, _other_events) =
-        overview_session_stub(app.selected_backend_id(), ThreadParamsMode::Remote);
-    let owner = BackendId::new();
-    let (mut cloud, mut cloud_calls, _cloud_events) =
-        overview_session_stub(owner, ThreadParamsMode::Cloud);
-    let id = ThreadId::new();
-    let mut tui = crate::tui::test_support::make_test_tui()?;
-    tui.set_alt_screen_enabled(/*enabled*/ false);
-    tui.pause_events();
-    app.bind_test_backend(owner);
-    crate::chatwidget::activate_voice_for_thread(&mut app.chat_widget, id);
-    let (settled, login) = tokio::sync::oneshot::channel();
-    app.run_agents_overview_action_with_login(
-        &mut tui,
-        &mut cloud,
-        id,
-        AgentsOverviewAction::Archive,
-        async move |_| login.await.unwrap(),
-    )
-    .await?;
-    assert!(!app.resume_picker_ready());
-    assert_eq!(app.take_voice_stop(), Some(id));
-    app.bind_test_backend(other.backend_id());
-    assert!(!app.resume_picker_ready());
-    app.backend_registry = BackendRegistry::new([owner].into());
-    assert!(app.resume_picker_ready());
-    let mut backends = BackendSessions::from_initial(other, vec![cloud]);
-    let picker = app.open_resume_picker_for_backends(&mut tui, &mut backends);
-    let wait = Duration::from_secs(/*secs*/ 1);
-    let list = async |calls: &mut mpsc::Receiver<CloudCommand>| {
-        let call = timeout(wait, calls.recv()).await.unwrap().unwrap();
-        assert!(matches!(call.operation, CloudOperation::Request(r)
-            if matches!(r.as_ref(), ClientRequest::ThreadList { .. })));
-        call.response
-    };
-    let pages = async {
-        let reply = list(&mut other_calls).await;
-        let row = overview_thread(
-            ThreadId::new(),
-            /*parent_thread_id*/ None,
-            "Other",
-            ThreadStatus::Idle,
-        );
-        let page = serde_json::json!({"data":[row],"nextCursor":null});
-        reply.send(Ok(Ok(page))).unwrap();
-        assert!(timeout(wait, cloud_calls.recv()).await.is_err());
-        settled.send(true).unwrap();
-        let archive = timeout(wait, cloud_calls.recv()).await.unwrap().unwrap();
-        finish_cloud_archive(archive, id);
-        let _reply = list(&mut cloud_calls).await;
-    };
-    tokio::select! {
-        result = picker => panic!("picker closed before listing both sources: {result:?}"),
-        () = pages => {}
-    }
-    let now = tokio::time::Instant::now();
-    assert_eq!(app.finish_pending_archives(now).await, Vec::<String>::new());
     assert!(app.threads.overview.removed_threads.contains(&id));
     Ok(())
 }
@@ -1048,8 +981,6 @@ async fn archiving_a_cloud_row_requires_its_connected_login() -> Result<()> {
         Stale,
         Stalled,
         Revoked,
-        BeforeReset,
-        DuringStop,
         AtDispatch,
     }
     let mut app = make_test_app().await;
@@ -1078,10 +1009,9 @@ async fn archiving_a_cloud_row_requires_its_connected_login() -> Result<()> {
     app.chat_widget
         .apply_external_edit("Keep this draft".into());
     let draft = app.chat_widget.capture_thread_input_state();
-    crate::chatwidget::activate_voice_for_thread(&mut app.chat_widget, id);
     let action = AgentsOverviewAction::Archive;
     let wait = Duration::from_secs(/*secs*/ 10);
-    for case in [Stale, Stalled, Revoked, BeforeReset, DuringStop, AtDispatch] {
+    for case in [Stale, Stalled, Revoked, AtDispatch] {
         app.update_cloud_rows(&tui, &backends);
         let (finish, login) = tokio::sync::oneshot::channel();
         app.run_agents_overview_action_with_login(
@@ -1111,31 +1041,9 @@ async fn archiving_a_cloud_row_requires_its_connected_login() -> Result<()> {
                 app.agents_overview.cloud_rows.require_sign_in(owner);
                 finish.send(true).unwrap();
             }
-            BeforeReset | DuringStop => {
-                finish.send(true).unwrap();
-                let (_tx, mut events) = tokio::sync::mpsc::unbounded_channel();
-                let reset = timeout(wait, app.saved_openings.next_event(&mut events))
-                    .await?
-                    .unwrap();
-                assert!(matches!(reset, AppEvent::ResetRemovedVoice(..)));
-                if matches!(case, BeforeReset) {
-                    app.agents_overview.cloud_rows.require_sign_in(owner);
-                    app.agents_overview.cloud_rows.reset();
-                }
-                app.handle_event(&mut tui, &mut cloud, reset).await?;
-                if matches!(case, DuringStop) {
-                    let stop = timeout(wait, commands.recv()).await?.unwrap();
-                    assert!(matches!(stop.operation, CloudOperation::Request(request)
-                        if matches!(request.as_ref(), ClientRequest::ThreadRealtimeStop { .. })));
-                    app.agents_overview.cloud_rows.require_sign_in(owner);
-                    stop.response.send(Ok(Ok(serde_json::json!({})))).unwrap();
-                }
-            }
         }
         timeout(wait, app.drain_archives(&mut tui, &mut cloud)).await??;
         assert!(!app.threads.overview.removed_threads.contains(&id));
-        let expected_voice = (!matches!(case, DuringStop | AtDispatch)).then_some(id);
-        assert_eq!(app.voice_owner_thread_id(), expected_voice);
         assert_eq!(app.task_root, Some(owner.thread(id)));
         assert_eq!(app.chat_widget.capture_thread_input_state(), draft);
         assert!(commands.try_recv().is_err());
@@ -1897,7 +1805,6 @@ async fn lifecycle_removes_background_and_current_tasks_without_losing_the_dashb
             // Removal must not depend on the overview having the primary or its ancestors cached.
             app.threads.overview.threads.remove(&primary);
         }
-        crate::chatwidget::activate_voice_for_thread(&mut app.chat_widget, primary);
         // Canceling pagination must allow automatic refill to finish after removing the last task.
         app.agents_overview
             .initialized
@@ -1955,7 +1862,6 @@ async fn lifecycle_removes_background_and_current_tasks_without_losing_the_dashb
             app.repaint_agents_overview();
         }
         assert!(!app.agents_overview.view_state.lock().unwrap().loading);
-        assert_eq!(app.voice_owner_thread_id(), None);
         assert_eq!(
             (
                 app.root_thread_id(),

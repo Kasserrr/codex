@@ -97,7 +97,6 @@ impl ChatWidget {
     // Raw reasoning uses the same flow as summarized reasoning
 
     pub(super) fn on_task_started(&mut self) {
-        self.retire_year_recap();
         self.status_state.program_status_after_turn =
             crate::terminal_program_status::ProgramStatus::Idle;
         self.bottom_pane.dismiss_composer_sparkle();
@@ -136,10 +135,6 @@ impl ChatWidget {
         self.reasoning_header = None;
         self.status_state.reasoning_item_id = None;
         self.status_state.reasoning_resume_turn_id = None;
-        self.set_ambient_pet_notification(
-            crate::pets::PetNotificationKind::Running,
-            /*body*/ None,
-        );
         self.request_redraw();
     }
 
@@ -218,10 +213,6 @@ impl ChatWidget {
         self.clear_safety_buffering();
         self.update_task_running_state();
         self.clear_turn_command_state();
-        if !from_replay {
-            let body = Notification::agent_turn_preview(&notification_response);
-            self.set_ambient_pet_notification(crate::pets::PetNotificationKind::Review, body);
-        }
         self.request_redraw();
 
         let had_pending_steers = !self.input_queue.pending_steers.is_empty();
@@ -237,9 +228,7 @@ impl ChatWidget {
         }
         if !from_replay {
             // Emit a notification only when the live agent is waiting for the user.
-            if !self.maybe_send_next_queued_input()
-                && self.can_notify_turn_complete(self.last_turn_id())
-            {
+            if !self.maybe_send_next_queued_input() && self.can_notify_turn_complete() {
                 self.notify(Notification::AgentTurnComplete {
                     response: notification_response,
                 });
@@ -248,12 +237,11 @@ impl ChatWidget {
         }
     }
 
-    fn can_notify_turn_complete(&self, turn_id: Option<&str>) -> bool {
+    fn can_notify_turn_complete(&self) -> bool {
         !self
             .current_goal_status
             .as_ref()
             .is_some_and(GoalStatusState::is_active)
-            && !turn_id.is_some_and(|id| self.should_hide_realtime_delegation(id))
     }
 
     pub(crate) fn finish_cloud_handoff(
@@ -266,7 +254,7 @@ impl ChatWidget {
             && !self.maybe_send_next_queued_input()
             && let Some((id, Some(response))) = intercepted
             && latest_turn == Some(id.as_str())
-            && self.can_notify_turn_complete(latest_turn)
+            && self.can_notify_turn_complete()
         {
             self.notify(Notification::AgentTurnComplete { response });
         }
@@ -442,10 +430,6 @@ impl ChatWidget {
         self.input_queue.submit_pending_steers_after_interrupt = false;
         self.finalize_turn();
         self.add_to_history(history_cell::new_error_event(message));
-        self.set_ambient_pet_notification(
-            crate::pets::PetNotificationKind::Failed,
-            /*body*/ None,
-        );
         self.request_redraw();
 
         // After an error ends the turn, try sending the next queued input.

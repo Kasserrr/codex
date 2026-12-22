@@ -105,33 +105,6 @@ do
   rm -f "$entitlements"
 done
 
-if [[ "${BUNDLE}" == "primary" ]]; then
-  voice="${package_dir}/codex-resources/voice"
-  [[ -f "${voice}/lib/libgstreamer-1.0.0.dylib" ]]
-  export VOICE_BUILD_COMMIT="$(git rev-parse HEAD)"
-  PYTHONPATH="${GITHUB_WORKSPACE}/third_party/voice" python3 - "$voice" "$target" "$package_dir" <<'PY'
-import json
-import sys
-from pathlib import Path
-from package_runtime import runtime_files
-from runtime import digest
-
-voice, target, package = map(Path, sys.argv[1:])
-runtime_files(voice.resolve(strict=True), str(target), public_release=True)
-manifest = json.loads((voice / "manifest.json").read_text())
-assert manifest["buildCommit"] == __import__("os").environ["VOICE_BUILD_COMMIT"]
-for relative, expected in manifest["sha256"].items():
-    assert digest(package / relative) == expected, relative
-PY
-  helper="${voice}/bin/codex-voice-host"
-  [[ "$("$helper" --build-commit)" == "$VOICE_BUILD_COMMIT" ]]
-  while IFS= read -r -d '' library; do
-    lipo "$library" -verify_arch "$expected_arch"
-    codesign --verify --strict --verbose=2 "$library"
-  done < <(find "$voice" -name '*.dylib' -type f -print0)
-  verify_signed_binary "$helper" "codex-voice-host"
-fi
-
 if [[ "${VERIFY_DMG}" != "true" ]]; then
   exit 0
 fi
@@ -158,15 +131,6 @@ trap cleanup_mount EXIT
 for binary in ${BINARIES}; do
   verify_signed_binary "${mount_dir}/${binary}" "$binary"
 done
-
-if [[ "${BUNDLE}" == "primary" ]]; then
-  [[ "$(readlink "${mount_dir}/codex")" == "bin/codex" ]]
-  cmp "${mount_dir}/codex-package.json" "${package_dir}/codex-package.json"
-  cmp "${mount_dir}/codex-resources/voice/manifest.json" \
-    "${package_dir}/codex-resources/voice/manifest.json"
-  cmp "${mount_dir}/codex-resources/voice/bin/codex-voice-host" \
-    "${package_dir}/codex-resources/voice/bin/codex-voice-host"
-fi
 
 cleanup_mount
 trap - EXIT

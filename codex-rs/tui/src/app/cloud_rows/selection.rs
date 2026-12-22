@@ -114,10 +114,6 @@ impl App {
         {
             return Ok(());
         }
-        if self.voice_owner_thread_id().is_some() {
-            self.add_session_picker_error("End the voice call before switching.".into());
-            return Ok(());
-        }
         let managed = self.agents_overview.cloud_rows.manages(owner);
         let slot = backends.listening_slot(owner).filter(|_| managed);
         let cloud = slot.zip(self.cloud_settings(backends, owner));

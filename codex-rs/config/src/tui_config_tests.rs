@@ -12,7 +12,6 @@ use crate::types::ResumeCwdMode;
 use crate::types::SessionPickerViewMode;
 use crate::types::Tui;
 use crate::types::TuiNotificationSettings;
-use crate::types::TuiPetAnchor;
 use pretty_assertions::assert_eq;
 use std::collections::HashMap;
 
@@ -124,45 +123,13 @@ resume_cwd = "current"
 }
 
 #[test]
-fn tui_pet_deserializes_from_toml() {
+fn removed_tui_pet_keys_still_deserialize_from_toml() {
     let cfg = r#"
 [tui]
 pet = "chefito"
-"#;
-    let parsed = toml::from_str::<ConfigToml>(cfg).expect("TOML deserialization should succeed");
-    assert_eq!(
-        parsed.tui.as_ref().and_then(|t| t.pet.as_deref()),
-        Some("chefito"),
-    );
-}
-
-#[test]
-fn tui_pet_anchor_deserializes_from_toml() {
-    let cfg = r#"
-[tui]
 pet_anchor = "screen-bottom"
 "#;
-    let parsed = toml::from_str::<ConfigToml>(cfg).expect("TOML deserialization should succeed");
-    assert_eq!(
-        parsed.tui.as_ref().map(|t| t.pet_anchor),
-        Some(TuiPetAnchor::ScreenBottom),
-    );
-}
-
-#[test]
-fn tui_pet_anchor_rejects_unknown_value() {
-    let cfg = r#"
-[tui]
-pet_anchor = "bottom"
-"#;
-    let err = toml::from_str::<ConfigToml>(cfg).expect_err("reject unknown pet anchor");
-    let err = err.to_string();
-    assert!(
-        err.contains("unknown variant `bottom`")
-            && err.contains("composer")
-            && err.contains("screen-bottom"),
-        "unexpected error: {err}"
-    );
+    toml::from_str::<ConfigToml>(cfg).expect("removed pet keys should still parse");
 }
 
 #[test]
@@ -188,7 +155,6 @@ fn empty_tui_table_uses_config_defaults() {
             collapse_turn_details: true,
             alternate_screen: AltScreenMode::Auto,
             status_line_use_colors: true,
-            pet_anchor: TuiPetAnchor::Composer,
             ..Tui::default()
         }
     );
